@@ -3,6 +3,8 @@
 build_city.py — собирает данные города для игры из открытых карт.
 
 Вход (папка SRC):  osm_*.json.gz (OpenStreetMap, Overpass JSON), N49E031.hgt.gz, N49E032.hgt.gz (высоты SRTM)
+                   необязательно: chm_city.tif (высота крон Meta/WRI, см. tools/survey/trees) — по нему из высот
+                   вычитается завышение от деревьев; без файла поправка не делается
 Выход (папка OUT): city.json, terrain.bin, geo.bin, pois.json, map.png
 
 Запуск:  python3 tools/build_city.py SRC OUT
@@ -155,6 +157,64 @@ cols = (lon - 31.0) * 3600.0
 RR, CC = np.meshgrid(rows, cols, indexing="ij")
 raw = ndimage.map_coordinates(dem, [RR, CC], order=1, mode="nearest").astype(np.float32)
 del dem, RR, CC
+
+# ---------- поправка высот: радар SRTM «видит» верхушки деревьев и крыши ----------
+# Доли высоты, которые радар прибавляет к земле (подбор по окнам города с учётом уклона местности,
+# tools/survey/terrain/fit_k.py: деревья ≈ 0.14–0.28 (взято 0.25 — медиана), дома ≈ 0.13–0.18 (взято 0.15). Это оценка, а не точное измерение.
+CANOPY_K, BUILD_K, CORR_MAX = 0.25, 0.15, 5.0
+corr = np.zeros_like(raw)
+chm_path = os.path.join(SRC, "chm_city.tif")
+if os.path.exists(chm_path) and not os.environ.get("NO_CORR"):
+    import rasterio
+    _R = 6378137.0
+    _mx = _R * np.radians(lon); _my = _R * np.log(np.tan(np.pi / 4 + np.radians(lat) / 2))
+    with rasterio.open(chm_path) as _s:
+        _a = _s.read(1); _T = _s.transform
+    _f = 5                                   # блоки 5×5 пикселей (≈ 4 м): среднее по клетке 8 м
+    _h = (_a.shape[0] // _f) * _f; _w = (_a.shape[1] // _f) * _f
+    _b = _a[:_h, :_w].reshape(_h // _f, _f, _w // _f, _f).mean(axis=(1, 3)).astype(np.float32)
+    del _a
+    _bj = ((_mx - _T.c) / _T.a - _f / 2) / _f; _bi = ((_my - _T.f) / _T.e - _f / 2) / _f
+    _J, _I = np.meshgrid(_bj, _bi)
+    canopy = ndimage.map_coordinates(_b, [_I, _J], order=1, mode="nearest").astype(np.float32)
+    covered = (_J >= 0) & (_J <= _b.shape[1] - 1) & (_I >= 0) & (_I <= _b.shape[0] - 1)
+    del _b, _J, _I
+    covered_w = ndimage.gaussian_filter(covered.astype(np.float32), 8.0)     # плавный край карты крон
+    # здания: высота × доля клетки
+    _SS = 2
+    _img = Image.new("F", (GW * _SS, GH * _SS), 0.0); _d = ImageDraw.Draw(_img)
+    def _bh(t, a):
+        def _n(v):
+            try: return float(str(v).replace(",", ".").split(";")[0])
+            except ValueError: return None
+        hh = _n(t["height"]) if "height" in t else None
+        lv = _n(t["building:levels"]) if "building:levels" in t else None
+        if hh and 1.5 < hh < 200: return hh
+        if lv and 0 < lv < 60: return lv * 3.0 + 0.8
+        return 3.0 if a < 45 else (5.5 if a < 230 else (8.0 if a < 700 else 11.0))
+    def _poly(ring, t):
+        if len(ring) < 3: return
+        a = abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(ring, ring[1:] + ring[:1]))) / 2
+        _d.polygon([((x - X0) / CELL * _SS, (z - Z0) / CELL * _SS) for x, z in ring], fill=float(_bh(t, a)))
+    for w in ways.values():
+        t = w.get("tags")
+        if t and t.get("building", "no") != "no" and len(w["nodes"]) >= 4 and w["nodes"][0] == w["nodes"][-1]:
+            _poly(way_pts(w), t)
+    for r in rels:
+        t = r.get("tags", {})
+        if t.get("type") == "multipolygon" and t.get("building", "no") != "no":
+            for ring in rel_rings(r)[0]:
+                _poly(ring, t)
+    bld_h = np.asarray(_img, dtype=np.float32).reshape(GH, _SS, GW, _SS).mean(axis=(1, 3))
+    del _img, _d
+    # радар усредняет по пикселю ≈ 30 м, поэтому и поправку считаем размытой на тот же масштаб
+    corr = (CANOPY_K * ndimage.gaussian_filter(canopy, 2.0) + BUILD_K * ndimage.gaussian_filter(bld_h, 2.0)) * covered_w
+    corr = np.minimum(corr, CORR_MAX).astype(np.float32)
+    print("поправка на деревья и дома: среднее %.2f м, максимум %.2f м, клеток с поправкой > 1 м: %d" % (float(corr[covered].mean()), float(corr.max()), int((corr > 1).sum())))
+else:
+    print("поправка на деревья: нет chm_city.tif — пропущена")
+raw_dem = raw                                # исходные высоты нужны для воды (водохранилище в них ровное)
+raw = raw - corr
 H = ndimage.gaussian_filter(raw, 3.0)        # сгладить шум домов и деревьев в данных высот
 HR = ndimage.gaussian_filter(H, 2.0)         # ещё более гладкое поле — профиль дорог
 print("высоты:", float(raw.min()), float(raw.max()))
@@ -236,7 +296,7 @@ def flat_water(raw_):
     sizes_ = ndimage.sum(m, lab_, np.arange(1, n_ + 1))
     keep = np.concatenate([[False], sizes_ > 4000])       # только большие водоёмы (> ~25 га)
     return keep[lab_], lvl
-dem_water, dem_level = flat_water(raw)
+dem_water, dem_level = flat_water(raw_dem)
 osm_water = int((cover == 3).sum())
 cover[dem_water & (cover != 3)] = 3
 print("вода: по OSM", osm_water, "клеток, вместе с картой высот", int((cover == 3).sum()), "уровень", dem_level)
@@ -314,13 +374,111 @@ print("дорог:", len(roads))
 for r in roads:
     xs = [p[0] for p in r["pts"]]; zs = [p[1] for p in r["pts"]]
     r["hr"] = sample(HR, xs, zs)
-# мосты: ровная линия между концами (плюс небольшой горб)
-for r in roads:
-    if r["bridge"]:
-        n = len(r["hr"])
-        a, b = float(r["hr"][0]), float(r["hr"][-1])
-        tt = np.linspace(0, 1, n)
-        r["hr"] = a + (b - a) * tt
+# ---------- мосты ----------
+# Полотно идёт по прямой между концами, но не ниже: над большой водой — 7 м, над рельсами 5.5 м,
+# над дорогами 5 м, над тропами 3.6 м, над землёй — 1 м. Въезд поднимается не круче 6 %:
+# дороги, примыкающие к мосту, плавно приподнимаются, под ними насыпается земля.
+from collections import defaultdict
+from shapely.geometry import LineString
+from shapely.strtree import STRtree
+from scipy.spatial import cKDTree
+BR_GRADE, BR_WATER_BIG, BR_WATER_SMALL, BR_GROUND = 0.06, 7.0, 1.5, 0.5
+BR_UNDER = {7: 5.5, 5: 3.6, 6: 3.6}      # просвет над рельсами и тропами; над дорогами — 5.0
+lab3, n3 = ndimage.label(cover == 3)
+big3 = np.concatenate([[False], ndimage.sum(cover == 3, lab3, np.arange(1, n3 + 1)) > 20000]) if n3 else np.array([False])
+
+def arc(pts):
+    out = [0.0]
+    for a_, b_ in zip(pts, pts[1:]):
+        out.append(out[-1] + math.hypot(b_[0] - a_[0], b_[1] - a_[1]))
+    return np.array(out)
+
+low_roads = [r for r in roads if not r["bridge"] and r["cls"] != 5 and len(r["pts"]) >= 2]
+low_lines = [LineString(r["pts"]) for r in low_roads]
+low_tree = STRtree(low_lines)
+node_roads = defaultdict(list)
+for r in low_roads:
+    r["sp"] = arc(r["pts"])
+    for n_, s_ in zip(r["nids"], r["node_s"]):
+        node_roads[n_].append((r, s_))
+bridges = sorted([r for r in roads if r["bridge"]], key=lambda r: (3 if r["cls"] == 7 else r["cls"], -len(r["pts"])))
+deck_pts, deck_y = [], []                  # палубы дорожных мостов — за ними выравниваются тропы рядом
+bridge_audit = []
+for r in bridges:
+    pts = r["pts"]; n = len(pts)
+    xs = np.array([q[0] for q in pts]); zs = np.array([q[1] for q in pts])
+    sp = arc(pts); S_ = float(sp[-1]) if n > 1 else 0.0
+    g = sample(HR, xs, zs)
+    a, b = float(g[0]), float(g[-1])
+    lin = a + (b - a) * (sp / S_ if S_ > 0 else 0.0)
+    interior = (sp > 6) & (sp < S_ - 6)
+    ci = np.clip(np.round((xs - X0) / CELL).astype(int), 0, GW - 1); cj = np.clip(np.round((zs - Z0) / CELL).astype(int), 0, GH - 1)
+    labp = lab3[cj, ci]
+    req = np.full(n, -1e9)
+    if S_ > 25:
+        req = np.where(interior, g + BR_GROUND, req)
+    big_here = S_ > 60                         # коротенький мостик через протоку — не «большая вода»
+    req = np.where(interior & (labp > 0), np.where(big3[labp] & big_here, g + BR_WATER_BIG, g + BR_WATER_SMALL), req)
+    ls = LineString(pts); ids = set(r["nids"])
+    crossings = []
+    for k in low_tree.query(ls):
+        o = low_roads[k]
+        if ids & set(o["nids"]):
+            continue
+        x = ls.intersection(low_lines[k])
+        if x.is_empty:
+            continue
+        for q in ([x] if x.geom_type == "Point" else [q_ for q_ in getattr(x, "geoms", []) if q_.geom_type == "Point"]):
+            sd = ls.project(q)
+            j = int(np.argmin([math.hypot(p_[0] - q.x, p_[1] - q.y) for p_ in o["pts"]]))
+            need = BR_UNDER.get(o["cls"], 5.0)
+            half = o["w"] * 0.5 + 2.5
+            m_ = np.abs(sp - sd) <= half
+            req = np.where(m_, np.maximum(req, float(o["hr"][j]) + need), req)
+            crossings.append((sd, float(o["hr"][j]), o["ref"]))
+    act = interior & (req > lin + 0.3)
+    D = lin.copy()
+    if act.any():
+        def grade_env(v):                      # самая низкая линия, что не ниже v и не круче BR_GRADE
+            f = v.copy(); bk = v.copy()
+            for i in range(1, n):
+                f[i] = max(f[i], f[i - 1] - BR_GRADE * (sp[i] - sp[i - 1]))
+            for i in range(n - 2, -1, -1):
+                bk[i] = max(bk[i], bk[i + 1] - BR_GRADE * (sp[i + 1] - sp[i]))
+            return np.maximum(f, bk)
+        D = grade_env(np.maximum(lin, np.where(interior, req, -1e9)))
+        if n >= 5:
+            wcl = max(3, int(round(100.0 / STEP))); pad = wcl // 2 + 1                 # провалы короче 100 м между опорами засыпаем;
+            clo = ndimage.grey_closing(np.r_[np.full(pad, -1e6), D, np.full(pad, -1e6)], size=wcl, mode="nearest")[pad:-pad]
+            D = grade_env(np.maximum(D, clo))                                           # подъёмы у концов моста не трогаем
+            D = np.maximum(ndimage.uniform_filter1d(D, 5, mode="nearest"), np.where(interior, req, -1e9))
+    if r["cls"] in (5, 6) and deck_pts:       # тропа рядом с дорожным мостом идёт по его палубе
+        dd, ii = cKDTree(deck_pts).query(np.c_[xs, zs], distance_upper_bound=10.0)
+        ok = np.isfinite(dd)
+        if ok.mean() >= 0.8:
+            D = np.interp(np.arange(n), np.where(ok)[0], np.array(deck_y)[ii[ok]])
+    elif r["cls"] <= 4:
+        deck_pts += list(zip(xs, zs)); deck_y += list(D)
+    r["hr"] = D
+    for end_i, node, base in ((0, r["nids"][0], a), (n - 1, r["nids"][-1], b)):
+        delta = float(D[end_i]) - base
+        if delta < 0.3:
+            continue
+        for o, s_n in node_roads.get(node, []):
+            o["lift"] = np.maximum(o.get("lift", 0.0), np.maximum(0.0, delta - BR_GRADE * np.abs(o["sp"] - s_n)))
+    bridge_audit.append({"id": r["id"], "ref": r["ref"], "name": r["name"], "L": round(S_), "crossings": [(round(c[0]), c[2], round(float(np.interp(c[0], sp, D)) - c[1], 2)) for c in crossings],
+                         "end_a": round(float(D[0]) - a, 2), "end_b": round(float(D[-1]) - b, 2), "water": bool((labp > 0).mean() > 0.3),
+                         **({"prof": {"s": [round(float(v), 1) for v in sp], "g": [round(float(v), 2) for v in g], "lin": [round(float(v), 2) for v in lin],
+                                      "D": [round(float(v), 2) for v in D], "wat": [int(v > 0) for v in labp],
+                                      "cr": [(round(c[0]), round(c[1], 2), c[2]) for c in crossings]}} if os.environ.get("DBG") and S_ > 150 else {})})
+n_lift = 0
+for o in low_roads:
+    if "lift" in o:
+        o["lift"] = ndimage.uniform_filter1d(o["lift"], 3, mode="nearest")
+        o["hr"] = np.asarray(o["hr"]) + o["lift"]; n_lift += 1
+cl_ = [c[2] for b_ in bridge_audit for c in b_["crossings"]]
+print("мосты: %d, пересечений с дорогами и путями: %d (просвет < 3 м: %d, ≥ 5 м: %d), подняты въезды у %d дорог"
+      % (len(bridge_audit), len(cl_), sum(1 for c in cl_ if c < 3), sum(1 for c in cl_ if c >= 5), n_lift))
 
 # подогнать землю под дороги: под полотном земля не выше дороги
 Hf = H.copy()
@@ -346,6 +504,61 @@ for dj in range(-K, K + 1):
         okp = ok & (dist <= sw + 5.0)
         pflat[jj[okp] * GW + ii[okp]] = True
 print("земля подогнана под дороги, точек:", len(sx))
+# насыпь: под приподнятыми въездами на мосты земля поднимается к дороге
+ex, ez, eh, ew = [], [], [], []
+for r in roads:
+    if r["bridge"] or "lift" not in r:
+        continue
+    m_ = r["lift"] > 0.3
+    ex += [p[0] for p, k in zip(r["pts"], m_) if k]; ez += [p[1] for p, k in zip(r["pts"], m_) if k]
+    eh += list(np.asarray(r["hr"])[m_]); ew += [r["w"] * 0.5] * int(m_.sum())
+if ex:
+    ex = np.array(ex); ez = np.array(ez); eh = np.array(eh, dtype=np.float32); ew = np.array(ew, dtype=np.float32)
+    fi = (ex - X0) / CELL; fj = (ez - Z0) / CELL
+    bi = np.round(fi).astype(int); bj = np.round(fj).astype(int)
+    for dj in range(-K, K + 1):
+        for di in range(-K, K + 1):
+            ii = bi + di; jj = bj + dj
+            dist = np.hypot((ii - fi) * CELL, (jj - fj) * CELL)
+            ok = (ii >= 0) & (jj >= 0) & (ii < GW) & (jj < GH) & (dist <= ew + 3.0)
+            np.maximum.at(flat, jj[ok] * GW + ii[ok], eh[ok] - 0.25)
+    print("насыпь под въездами на мосты, точек:", len(ex))
+
+# ---------- русла ручьёв, канав и оврагов ----------
+# Мелкие ложбины по линиям OSM (не вода, а понижение земли), не под дорогами и домами.
+# Ширина не меньше 1.5 клетки сетки (8 м), иначе вместо канавки получится цепочка ямок.
+CHANNEL = {  # (ключ, значение): (глубина, полуширина), м
+    ("waterway", "stream"): (1.5, 12.0), ("waterway", "ditch"): (0.8, 10.0), ("waterway", "drain"): (0.5, 9.0),
+    ("natural", "gully"): (2.0, 14.0), ("natural", "ravine"): (2.0, 14.0), ("natural", "valley"): (2.0, 28.0),
+}
+SSC = 2
+chan = np.zeros((GH, GW), dtype=np.float32)
+for (key, val), (depth, hw) in CHANNEL.items():
+    img = Image.new("L", (GW * SSC, GH * SSC), 0); d = ImageDraw.Draw(img); cnt = 0
+    for w in ways.values():
+        t = w.get("tags", {})
+        if t.get(key) != val or t.get("tunnel") in ("yes", "culvert") or t.get("area") == "yes":
+            continue
+        p = way_pts(w)
+        if len(p) >= 2:
+            d.line([((x - X0) / CELL * SSC, (z - Z0) / CELL * SSC) for x, z in p], fill=1, width=1); cnt += 1
+    if not cnt:
+        continue
+    dist = ndimage.distance_transform_edt(~np.asarray(img, dtype=bool), sampling=CELL / SSC)[::SSC, ::SSC][:GH, :GW]
+    prof = np.where(dist < hw, 0.5 * (1 + np.cos(np.pi * np.minimum(dist, hw) / hw)), 0.0)
+    chan = np.maximum(chan, (depth * prof).astype(np.float32))
+    print("русла", key + "=" + val, "линий", cnt)
+bimg = Image.new("L", (GW, GH), 0); bd = ImageDraw.Draw(bimg)
+for w in area_ways:
+    if "building" in w["tags"] and w["tags"]["building"] != "no":
+        p = way_pts(w)
+        if len(p) >= 3: bd.polygon(to_px(p), fill=1)
+no_cut = ndimage.binary_dilation(np.asarray(bimg, dtype=bool), iterations=1) | (cover == 3)
+fade = np.clip((ndimage.distance_transform_edt(~protect) * CELL - 4.0) / 12.0, 0.0, 1.0)
+chan = np.where(no_cut, 0.0, chan * fade).astype(np.float32)
+Hf_before_chan = Hf.copy() if os.environ.get("DBG") else None
+Hf = Hf - chan
+print("русла: клеток с понижением", int((chan > 0.1).sum()), ", самое глубокое %.2f м" % float(chan.max()))
 
 # ---------- вода ----------
 water = (cover == 3) & ~protect
@@ -355,7 +568,7 @@ water_level_grid = np.full((GH, GW), np.nan, dtype=np.float32)
 main_level = 0.0
 if nlab:
     idxs = np.arange(1, nlab + 1)
-    med = ndimage.median(raw, lab, idxs)
+    med = ndimage.median(raw_dem, lab, idxs)
     sizes = ndimage.sum(water, lab, idxs)
     main_level = float(med[int(np.argmax(sizes))])
     lv = np.concatenate([[np.nan], med]).astype(np.float32)
@@ -370,6 +583,10 @@ if nlab:
 print("уровень главной воды (над морем):", main_level, "водоёмов:", nlab)
 YOFF = main_level          # в игре высота 0 = уровень Днепра
 Hf = Hf - YOFF
+if os.environ.get("DBG"):
+    np.savez_compressed(os.path.join(OUT, "_dbg.npz"), corr=corr, chan=chan, Hf=Hf, raw_dem=raw_dem, cover=cover, YOFF=YOFF,
+                        X0=X0, Z0=Z0, CELL=CELL)
+    json.dump(bridge_audit, open(os.path.join(OUT, "_bridges.json"), "w"), ensure_ascii=False, indent=1)
 for r in roads:
     r["y"] = np.asarray(r["hr"], dtype=np.float64) - YOFF + LIFT[r["cls"]]
     if r["cls"] == 5 and not r["bridge"]:
@@ -378,6 +595,8 @@ for r in roads:
         r["y"] = sample_tri(Hf, xs, zs) + LIFT[5]
     if r["bridge"]:
         r["y"] = r["y"] + 0.35
+_dy = np.concatenate([np.asarray(r["y"]) - sample_tri(Hf, [p[0] for p in r["pts"]], [p[1] for p in r["pts"]]) for r in roads if not r["bridge"] and r["cls"] <= 4])
+print("дорога над землёй, м: 1%% %.2f, медиана %.2f, 99%% %.2f; точек, где земля выше дороги: %d из %d" % (np.percentile(_dy, 1), np.median(_dy), np.percentile(_dy, 99), int((_dy < -0.05).sum()), len(_dy)))
 
 # ---------- дома ----------
 def poly_area2(p):
