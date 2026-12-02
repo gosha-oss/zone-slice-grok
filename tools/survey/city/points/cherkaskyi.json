@@ -1,0 +1,1239 @@
+[
+{
+"id": "A001",
+"kind": "A",
+"lat": 49.394526,
+"lon": 32.087821,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.394526,32.087821&zoom=19&basemap=satellite"
+},
+{
+"id": "A002",
+"kind": "A",
+"lat": 49.394526,
+"lon": 32.090446,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.394526,32.090446&zoom=19&basemap=satellite"
+},
+{
+"id": "A003",
+"kind": "A",
+"lat": 49.394526,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.394526,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A004",
+"kind": "A",
+"lat": 49.39538,
+"lon": 32.087821,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.395380,32.087821&zoom=19&basemap=satellite"
+},
+{
+"id": "A005",
+"kind": "A",
+"lat": 49.39538,
+"lon": 32.090446,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.395380,32.090446&zoom=19&basemap=satellite"
+},
+{
+"id": "A006",
+"kind": "A",
+"lat": 49.39538,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.395380,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A007",
+"kind": "A",
+"lat": 49.396235,
+"lon": 32.090446,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.396235,32.090446&zoom=19&basemap=satellite"
+},
+{
+"id": "A008",
+"kind": "A",
+"lat": 49.396235,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.396235,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A009",
+"kind": "A",
+"lat": 49.396235,
+"lon": 32.095696,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.396235,32.095696&zoom=19&basemap=satellite"
+},
+{
+"id": "A010",
+"kind": "A",
+"lat": 49.397089,
+"lon": 32.090446,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397089,32.090446&zoom=19&basemap=satellite"
+},
+{
+"id": "A011",
+"kind": "A",
+"lat": 49.397089,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397089,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A012",
+"kind": "A",
+"lat": 49.397089,
+"lon": 32.095696,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397089,32.095696&zoom=19&basemap=satellite"
+},
+{
+"id": "A013",
+"kind": "A",
+"lat": 49.397943,
+"lon": 32.090446,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397943,32.090446&zoom=19&basemap=satellite"
+},
+{
+"id": "A014",
+"kind": "A",
+"lat": 49.397943,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397943,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A015",
+"kind": "A",
+"lat": 49.397943,
+"lon": 32.095696,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.397943,32.095696&zoom=19&basemap=satellite"
+},
+{
+"id": "A016",
+"kind": "A",
+"lat": 49.398797,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.398797,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "A017",
+"kind": "A",
+"lat": 49.398797,
+"lon": 32.095696,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.398797,32.095696&zoom=19&basemap=satellite"
+},
+{
+"id": "A018",
+"kind": "A",
+"lat": 49.399651,
+"lon": 32.093071,
+"zoom": 19,
+"url": "https://www.google.com/maps/@?api=1&map_action=map&center=49.399651,32.093071&zoom=19&basemap=satellite"
+},
+{
+"id": "P0001",
+"kind": "P",
+"lat": 49.393704,
+"lon": 32.088706,
+"heading": 68,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.393704,32.088706&heading=68&pitch=4&fov=100"
+},
+{
+"id": "P0002",
+"kind": "P",
+"lat": 49.394955,
+"lon": 32.087026,
+"heading": 220,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394955,32.087026&heading=220&pitch=4&fov=100"
+},
+{
+"id": "P0003",
+"kind": "P",
+"lat": 49.394187,
+"lon": 32.087608,
+"heading": 215,
+"pitch": 6,
+"why": "здание",
+"bid": 1136825031,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394187,32.087608&heading=215&pitch=6&fov=100"
+},
+{
+"id": "P0004",
+"kind": "P",
+"lat": 49.39413,
+"lon": 32.087767,
+"heading": 206,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394130,32.087767&heading=206&pitch=4&fov=100"
+},
+{
+"id": "P0005",
+"kind": "P",
+"lat": 49.394415,
+"lon": 32.088308,
+"heading": 137,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394415,32.088308&heading=137&pitch=4&fov=100"
+},
+{
+"id": "P0006",
+"kind": "P",
+"lat": 49.39494,
+"lon": 32.089003,
+"heading": 17,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394940,32.089003&heading=17&pitch=4&fov=100"
+},
+{
+"id": "P0007",
+"kind": "P",
+"lat": 49.394762,
+"lon": 32.089711,
+"heading": 40,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394762,32.089711&heading=40&pitch=4&fov=100"
+},
+{
+"id": "P0008",
+"kind": "P",
+"lat": 49.394719,
+"lon": 32.089789,
+"heading": 220,
+"pitch": 14,
+"why": "здание",
+"bid": 1029699424,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394719,32.089789&heading=220&pitch=14&fov=100"
+},
+{
+"id": "P0009",
+"kind": "P",
+"lat": 49.394349,
+"lon": 32.090461,
+"heading": 299,
+"pitch": 14,
+"why": "здание",
+"bid": 1029699424,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394349,32.090461&heading=299&pitch=14&fov=100"
+},
+{
+"id": "P0010",
+"kind": "P",
+"lat": 49.394425,
+"lon": 32.090669,
+"heading": 217,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394425,32.090669&heading=217&pitch=4&fov=100"
+},
+{
+"id": "P0011",
+"kind": "P",
+"lat": 49.394969,
+"lon": 32.090689,
+"heading": 304,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394969,32.090689&heading=304&pitch=4&fov=100"
+},
+{
+"id": "P0012",
+"kind": "P",
+"lat": 49.394123,
+"lon": 32.090872,
+"heading": 220,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394123,32.090872&heading=220&pitch=4&fov=100"
+},
+{
+"id": "P0013",
+"kind": "P",
+"lat": 49.394293,
+"lon": 32.09094,
+"heading": 40,
+"pitch": 6,
+"why": "здание",
+"bid": 593132917,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394293,32.090940&heading=40&pitch=6&fov=100"
+},
+{
+"id": "P0014",
+"kind": "P",
+"lat": 49.394559,
+"lon": 32.091322,
+"heading": 225,
+"pitch": 6,
+"why": "здание",
+"bid": 593132917,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394559,32.091322&heading=225&pitch=6&fov=100"
+},
+{
+"id": "P0015",
+"kind": "P",
+"lat": 49.394231,
+"lon": 32.091343,
+"heading": 357,
+"pitch": 6,
+"why": "здание",
+"bid": 1153580037,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394231,32.091343&heading=357&pitch=6&fov=100"
+},
+{
+"id": "P0016",
+"kind": "P",
+"lat": 49.394453,
+"lon": 32.091551,
+"heading": 351,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394453,32.091551&heading=351&pitch=4&fov=100"
+},
+{
+"id": "P0017",
+"kind": "P",
+"lat": 49.394194,
+"lon": 32.091803,
+"heading": 129,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394194,32.091803&heading=129&pitch=4&fov=100"
+},
+{
+"id": "P0018",
+"kind": "P",
+"lat": 49.394955,
+"lon": 32.092773,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.394955,32.092773&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0019",
+"kind": "P",
+"lat": 49.395716,
+"lon": 32.093743,
+"heading": 130,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395716,32.093743&heading=130&pitch=4&fov=100"
+},
+{
+"id": "P0020",
+"kind": "P",
+"lat": 49.395825,
+"lon": 32.093525,
+"heading": 34,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395825,32.093525&heading=34&pitch=4&fov=100"
+},
+{
+"id": "P0021",
+"kind": "P",
+"lat": 49.395501,
+"lon": 32.093469,
+"heading": 310,
+"pitch": 14,
+"why": "здание",
+"bid": 593132913,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395501,32.093469&heading=310&pitch=14&fov=100"
+},
+{
+"id": "P0022",
+"kind": "P",
+"lat": 49.395813,
+"lon": 32.093374,
+"heading": 331,
+"pitch": 14,
+"why": "здание",
+"bid": 593132912,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395813,32.093374&heading=331&pitch=14&fov=100"
+},
+{
+"id": "P0023",
+"kind": "P",
+"lat": 49.395696,
+"lon": 32.09313,
+"heading": 300,
+"pitch": 14,
+"why": "здание",
+"bid": 593132911,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395696,32.093130&heading=300&pitch=14&fov=100"
+},
+{
+"id": "P0024",
+"kind": "P",
+"lat": 49.395696,
+"lon": 32.09313,
+"heading": 136,
+"pitch": 14,
+"why": "здание",
+"bid": 593132913,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395696,32.093130&heading=136&pitch=14&fov=100"
+},
+{
+"id": "P0025",
+"kind": "P",
+"lat": 49.396163,
+"lon": 32.092983,
+"heading": 131,
+"pitch": 14,
+"why": "здание",
+"bid": 593132912,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396163,32.092983&heading=131&pitch=14&fov=100"
+},
+{
+"id": "P0026",
+"kind": "P",
+"lat": 49.39589,
+"lon": 32.092944,
+"heading": 42,
+"pitch": 14,
+"why": "здание",
+"bid": 593132912,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395890,32.092944&heading=42&pitch=14&fov=100"
+},
+{
+"id": "P0027",
+"kind": "P",
+"lat": 49.395344,
+"lon": 32.092718,
+"heading": 48,
+"pitch": 14,
+"why": "здание",
+"bid": 593132913,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395344,32.092718&heading=48&pitch=14&fov=100"
+},
+{
+"id": "P0028",
+"kind": "P",
+"lat": 49.396136,
+"lon": 32.092691,
+"heading": 220,
+"pitch": 14,
+"why": "здание",
+"bid": 593132911,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396136,32.092691&heading=220&pitch=14&fov=100"
+},
+{
+"id": "P0029",
+"kind": "P",
+"lat": 49.395669,
+"lon": 32.092634,
+"heading": 181,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395669,32.092634&heading=181&pitch=4&fov=100"
+},
+{
+"id": "P0030",
+"kind": "P",
+"lat": 49.395092,
+"lon": 32.092585,
+"heading": 50,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395092,32.092585&heading=50&pitch=4&fov=100"
+},
+{
+"id": "P0031",
+"kind": "P",
+"lat": 49.395466,
+"lon": 32.092534,
+"heading": 219,
+"pitch": 6,
+"why": "здание",
+"bid": 593132915,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395466,32.092534&heading=219&pitch=6&fov=100"
+},
+{
+"id": "P0032",
+"kind": "P",
+"lat": 49.395267,
+"lon": 32.092294,
+"heading": 37,
+"pitch": 6,
+"why": "здание",
+"bid": 593132915,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395267,32.092294&heading=37&pitch=6&fov=100"
+},
+{
+"id": "P0033",
+"kind": "P",
+"lat": 49.395909,
+"lon": 32.092244,
+"heading": 74,
+"pitch": 14,
+"why": "здание",
+"bid": 593132911,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395909,32.092244&heading=74&pitch=14&fov=100"
+},
+{
+"id": "P0034",
+"kind": "P",
+"lat": 49.395204,
+"lon": 32.091963,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395204,32.091963&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0035",
+"kind": "P",
+"lat": 49.395675,
+"lon": 32.09182,
+"heading": 119,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395675,32.091820&heading=119&pitch=4&fov=100"
+},
+{
+"id": "P0036",
+"kind": "P",
+"lat": 49.395996,
+"lon": 32.091805,
+"heading": 226,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395996,32.091805&heading=226&pitch=4&fov=100"
+},
+{
+"id": "P0037",
+"kind": "P",
+"lat": 49.395395,
+"lon": 32.091566,
+"heading": 312,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395395,32.091566&heading=312&pitch=4&fov=100"
+},
+{
+"id": "P0038",
+"kind": "P",
+"lat": 49.395965,
+"lon": 32.091203,
+"heading": 159,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395965,32.091203&heading=159&pitch=4&fov=100"
+},
+{
+"id": "P0039",
+"kind": "P",
+"lat": 49.395972,
+"lon": 32.090707,
+"heading": 33,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395972,32.090707&heading=33&pitch=4&fov=100"
+},
+{
+"id": "P0040",
+"kind": "P",
+"lat": 49.395169,
+"lon": 32.090457,
+"heading": 315,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395169,32.090457&heading=315&pitch=4&fov=100"
+},
+{
+"id": "P0041",
+"kind": "P",
+"lat": 49.395003,
+"lon": 32.089167,
+"heading": 138,
+"pitch": 14,
+"why": "здание",
+"bid": 1029699424,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395003,32.089167&heading=138&pitch=14&fov=100"
+},
+{
+"id": "P0042",
+"kind": "P",
+"lat": 49.396063,
+"lon": 32.089051,
+"heading": 130,
+"pitch": 6,
+"why": "здание",
+"bid": 593132921,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396063,32.089051&heading=130&pitch=6&fov=100"
+},
+{
+"id": "P0043",
+"kind": "P",
+"lat": 49.395843,
+"lon": 32.088765,
+"heading": 130,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395843,32.088765&heading=130&pitch=4&fov=100"
+},
+{
+"id": "P0044",
+"kind": "P",
+"lat": 49.395327,
+"lon": 32.088684,
+"heading": 220,
+"pitch": 6,
+"why": "здание",
+"bid": 593132860,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395327,32.088684&heading=220&pitch=6&fov=100"
+},
+{
+"id": "P0045",
+"kind": "P",
+"lat": 49.3954,
+"lon": 32.088551,
+"heading": 220,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395400,32.088551&heading=220&pitch=4&fov=100"
+},
+{
+"id": "P0046",
+"kind": "P",
+"lat": 49.395181,
+"lon": 32.088496,
+"heading": 40,
+"pitch": 6,
+"why": "здание",
+"bid": 593132860,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395181,32.088496&heading=40&pitch=6&fov=100"
+},
+{
+"id": "P0047",
+"kind": "P",
+"lat": 49.395497,
+"lon": 32.08812,
+"heading": 311,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.395497,32.088120&heading=311&pitch=4&fov=100"
+},
+{
+"id": "P0048",
+"kind": "P",
+"lat": 49.396598,
+"lon": 32.089746,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396598,32.089746&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0049",
+"kind": "P",
+"lat": 49.396221,
+"lon": 32.09021,
+"heading": 218,
+"pitch": 6,
+"why": "здание",
+"bid": 593132921,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396221,32.090210&heading=218&pitch=6&fov=100"
+},
+{
+"id": "P0050",
+"kind": "P",
+"lat": 49.396992,
+"lon": 32.090636,
+"heading": 119,
+"pitch": 6,
+"why": "здание",
+"bid": 593132909,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396992,32.090636&heading=119&pitch=6&fov=100"
+},
+{
+"id": "P0051",
+"kind": "P",
+"lat": 49.397354,
+"lon": 32.090727,
+"heading": 130,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397354,32.090727&heading=130&pitch=4&fov=100"
+},
+{
+"id": "P0052",
+"kind": "P",
+"lat": 49.39732,
+"lon": 32.091036,
+"heading": 225,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397320,32.091036&heading=225&pitch=4&fov=100"
+},
+{
+"id": "P0053",
+"kind": "P",
+"lat": 49.396684,
+"lon": 32.091174,
+"heading": 323,
+"pitch": 6,
+"why": "здание",
+"bid": 593132909,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396684,32.091174&heading=323&pitch=6&fov=100"
+},
+{
+"id": "P0054",
+"kind": "P",
+"lat": 49.397194,
+"lon": 32.091205,
+"heading": 66,
+"pitch": 6,
+"why": "здание",
+"bid": 593132889,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397194,32.091205&heading=66&pitch=6&fov=100"
+},
+{
+"id": "P0055",
+"kind": "P",
+"lat": 49.396433,
+"lon": 32.091654,
+"heading": 39,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396433,32.091654&heading=39&pitch=4&fov=100"
+},
+{
+"id": "P0056",
+"kind": "P",
+"lat": 49.396529,
+"lon": 32.091895,
+"heading": 18,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396529,32.091895&heading=18&pitch=4&fov=100"
+},
+{
+"id": "P0057",
+"kind": "P",
+"lat": 49.3962,
+"lon": 32.091922,
+"heading": 262,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396200,32.091922&heading=262&pitch=4&fov=100"
+},
+{
+"id": "P0058",
+"kind": "P",
+"lat": 49.39656,
+"lon": 32.092178,
+"heading": 131,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396560,32.092178&heading=131&pitch=4&fov=100"
+},
+{
+"id": "P0059",
+"kind": "P",
+"lat": 49.396312,
+"lon": 32.092213,
+"heading": 219,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396312,32.092213&heading=219&pitch=4&fov=100"
+},
+{
+"id": "P0060",
+"kind": "P",
+"lat": 49.396254,
+"lon": 32.092981,
+"heading": 20,
+"pitch": 14,
+"why": "здание",
+"bid": 593132866,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396254,32.092981&heading=20&pitch=14&fov=100"
+},
+{
+"id": "P0061",
+"kind": "P",
+"lat": 49.397259,
+"lon": 32.093111,
+"heading": 131,
+"pitch": 14,
+"why": "здание",
+"bid": 593132866,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397259,32.093111&heading=131&pitch=14&fov=100"
+},
+{
+"id": "P0062",
+"kind": "P",
+"lat": 49.397307,
+"lon": 32.093175,
+"heading": 311,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397307,32.093175&heading=311&pitch=4&fov=100"
+},
+{
+"id": "P0063",
+"kind": "P",
+"lat": 49.397269,
+"lon": 32.093677,
+"heading": 220,
+"pitch": 14,
+"why": "здание",
+"bid": 593132866,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397269,32.093677&heading=220&pitch=14&fov=100"
+},
+{
+"id": "P0064",
+"kind": "P",
+"lat": 49.396959,
+"lon": 32.094251,
+"heading": 220,
+"pitch": 6,
+"why": "здание",
+"bid": 1153580024,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396959,32.094251&heading=220&pitch=6&fov=100"
+},
+{
+"id": "P0065",
+"kind": "P",
+"lat": 49.396231,
+"lon": 32.0944,
+"heading": 310,
+"pitch": 6,
+"why": "здание",
+"bid": 1153580024,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396231,32.094400&heading=310&pitch=6&fov=100"
+},
+{
+"id": "P0066",
+"kind": "P",
+"lat": 49.396477,
+"lon": 32.094714,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.396477,32.094714&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0067",
+"kind": "P",
+"lat": 49.397263,
+"lon": 32.095636,
+"heading": 127,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397263,32.095636&heading=127&pitch=4&fov=100"
+},
+{
+"id": "P0068",
+"kind": "P",
+"lat": 49.39804,
+"lon": 32.095995,
+"heading": 222,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398040,32.095995&heading=222&pitch=4&fov=100"
+},
+{
+"id": "P0069",
+"kind": "P",
+"lat": 49.398572,
+"lon": 32.095065,
+"heading": 41,
+"pitch": 6,
+"why": "здание",
+"bid": 593132821,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398572,32.095065&heading=41&pitch=6&fov=100"
+},
+{
+"id": "P0070",
+"kind": "P",
+"lat": 49.397973,
+"lon": 32.094744,
+"heading": 212,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397973,32.094744&heading=212&pitch=4&fov=100"
+},
+{
+"id": "P0071",
+"kind": "P",
+"lat": 49.398527,
+"lon": 32.094731,
+"heading": 315,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398527,32.094731&heading=315&pitch=4&fov=100"
+},
+{
+"id": "P0072",
+"kind": "P",
+"lat": 49.39844,
+"lon": 32.093776,
+"heading": 343,
+"pitch": 6,
+"why": "здание",
+"bid": 593132878,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398440,32.093776&heading=343&pitch=6&fov=100"
+},
+{
+"id": "P0073",
+"kind": "P",
+"lat": 49.397758,
+"lon": 32.093467,
+"heading": 295,
+"pitch": 14,
+"why": "здание",
+"bid": 400738243,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397758,32.093467&heading=295&pitch=14&fov=100"
+},
+{
+"id": "P0074",
+"kind": "P",
+"lat": 49.39838,
+"lon": 32.093438,
+"heading": 45,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398380,32.093438&heading=45&pitch=4&fov=100"
+},
+{
+"id": "P0075",
+"kind": "P",
+"lat": 49.397642,
+"lon": 32.093384,
+"heading": 115,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397642,32.093384&heading=115&pitch=4&fov=100"
+},
+{
+"id": "P0076",
+"kind": "P",
+"lat": 49.398313,
+"lon": 32.093223,
+"heading": 23,
+"pitch": 4,
+"why": "жилая",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398313,32.093223&heading=23&pitch=4&fov=100"
+},
+{
+"id": "P0077",
+"kind": "P",
+"lat": 49.397607,
+"lon": 32.093047,
+"heading": 39,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397607,32.093047&heading=39&pitch=4&fov=100"
+},
+{
+"id": "P0078",
+"kind": "P",
+"lat": 49.398298,
+"lon": 32.092786,
+"heading": 175,
+"pitch": 14,
+"why": "здание",
+"bid": 400738243,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398298,32.092786&heading=175&pitch=14&fov=100"
+},
+{
+"id": "P0079",
+"kind": "P",
+"lat": 49.397811,
+"lon": 32.09266,
+"heading": 39,
+"pitch": 14,
+"why": "здание",
+"bid": 400738243,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397811,32.092660&heading=39&pitch=14&fov=100"
+},
+{
+"id": "P0080",
+"kind": "P",
+"lat": 49.398398,
+"lon": 32.0926,
+"heading": 258,
+"pitch": 14,
+"why": "здание",
+"bid": 400735344,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398398,32.092600&heading=258&pitch=14&fov=100"
+},
+{
+"id": "P0081",
+"kind": "P",
+"lat": 49.397874,
+"lon": 32.09254,
+"heading": 219,
+"pitch": 6,
+"why": "здание",
+"bid": 593132889,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397874,32.092540&heading=219&pitch=6&fov=100"
+},
+{
+"id": "P0082",
+"kind": "P",
+"lat": 49.398464,
+"lon": 32.092171,
+"heading": 130,
+"pitch": 14,
+"why": "здание",
+"bid": 400735344,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398464,32.092171&heading=130&pitch=14&fov=100"
+},
+{
+"id": "P0083",
+"kind": "P",
+"lat": 49.398091,
+"lon": 32.092129,
+"heading": 219,
+"pitch": 6,
+"why": "здание",
+"bid": 593132886,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398091,32.092129&heading=219&pitch=6&fov=100"
+},
+{
+"id": "P0084",
+"kind": "P",
+"lat": 49.398127,
+"lon": 32.09206,
+"heading": 39,
+"pitch": 14,
+"why": "здание",
+"bid": 400735344,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398127,32.092060&heading=39&pitch=14&fov=100"
+},
+{
+"id": "P0085",
+"kind": "P",
+"lat": 49.398109,
+"lon": 32.091709,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398109,32.091709&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0086",
+"kind": "P",
+"lat": 49.398075,
+"lon": 32.091665,
+"heading": 130,
+"pitch": 6,
+"why": "здание",
+"bid": 593132886,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398075,32.091665&heading=130&pitch=6&fov=100"
+},
+{
+"id": "P0087",
+"kind": "P",
+"lat": 49.397782,
+"lon": 32.091284,
+"heading": 130,
+"pitch": 6,
+"why": "здание",
+"bid": 593132891,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.397782,32.091284&heading=130&pitch=6&fov=100"
+},
+{
+"id": "P0088",
+"kind": "P",
+"lat": 49.398726,
+"lon": 32.092513,
+"heading": 131,
+"pitch": 4,
+"why": "жилая",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398726,32.092513&heading=131&pitch=4&fov=100"
+},
+{
+"id": "P0089",
+"kind": "P",
+"lat": 49.398899,
+"lon": 32.092745,
+"heading": 131,
+"pitch": 14,
+"why": "здание",
+"bid": 400735345,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398899,32.092745&heading=131&pitch=14&fov=100"
+},
+{
+"id": "P0090",
+"kind": "P",
+"lat": 49.398678,
+"lon": 32.093115,
+"heading": 314,
+"pitch": 14,
+"why": "здание",
+"bid": 400735345,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398678,32.093115&heading=314&pitch=14&fov=100"
+},
+{
+"id": "P0091",
+"kind": "P",
+"lat": 49.399243,
+"lon": 32.093208,
+"heading": 131,
+"pitch": 14,
+"why": "здание",
+"bid": 400735346,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399243,32.093208&heading=131&pitch=14&fov=100"
+},
+{
+"id": "P0092",
+"kind": "P",
+"lat": 49.399335,
+"lon": 32.093331,
+"heading": 311,
+"pitch": 4,
+"why": "жилая",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399335,32.093331&heading=311&pitch=4&fov=100"
+},
+{
+"id": "P0093",
+"kind": "P",
+"lat": 49.398865,
+"lon": 32.093393,
+"heading": 134,
+"pitch": 6,
+"why": "здание",
+"bid": 593132878,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398865,32.093393&heading=134&pitch=6&fov=100"
+},
+{
+"id": "P0094",
+"kind": "P",
+"lat": 49.399019,
+"lon": 32.093602,
+"heading": 311,
+"pitch": 14,
+"why": "здание",
+"bid": 400735346,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399019,32.093602&heading=311&pitch=14&fov=100"
+},
+{
+"id": "P0095",
+"kind": "P",
+"lat": 49.399125,
+"lon": 32.093714,
+"heading": 296,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399125,32.093714&heading=296&pitch=4&fov=100"
+},
+{
+"id": "P0096",
+"kind": "P",
+"lat": 49.399637,
+"lon": 32.093748,
+"heading": 130,
+"pitch": 14,
+"why": "здание",
+"bid": 593132819,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399637,32.093748&heading=130&pitch=14&fov=100"
+},
+{
+"id": "P0097",
+"kind": "P",
+"lat": 49.399325,
+"lon": 32.093762,
+"heading": 222,
+"pitch": 14,
+"why": "здание",
+"bid": 400735346,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399325,32.093762&heading=222&pitch=14&fov=100"
+},
+{
+"id": "P0098",
+"kind": "P",
+"lat": 49.399714,
+"lon": 32.093847,
+"heading": 310,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399714,32.093847&heading=310&pitch=4&fov=100"
+},
+{
+"id": "P0099",
+"kind": "P",
+"lat": 49.399509,
+"lon": 32.093929,
+"heading": 191,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399509,32.093929&heading=191&pitch=4&fov=100"
+},
+{
+"id": "P0100",
+"kind": "P",
+"lat": 49.398966,
+"lon": 32.094375,
+"heading": 41,
+"pitch": 14,
+"why": "здание",
+"bid": 593132819,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398966,32.094375&heading=41&pitch=14&fov=100"
+},
+{
+"id": "P0101",
+"kind": "P",
+"lat": 49.399285,
+"lon": 32.094782,
+"heading": 217,
+"pitch": 14,
+"why": "здание",
+"bid": 593132819,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399285,32.094782&heading=217&pitch=14&fov=100"
+},
+{
+"id": "P0102",
+"kind": "P",
+"lat": 49.39871,
+"lon": 32.094823,
+"heading": 41,
+"pitch": 6,
+"why": "здание",
+"bid": 593132823,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.398710,32.094823&heading=41&pitch=6&fov=100"
+},
+{
+"id": "P0103",
+"kind": "P",
+"lat": 49.399203,
+"lon": 32.094948,
+"heading": 167,
+"pitch": 6,
+"why": "здание",
+"bid": 593132821,
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.399203,32.094948&heading=167&pitch=6&fov=100"
+},
+{
+"id": "P0104",
+"kind": "P",
+"lat": 49.400473,
+"lon": 32.094821,
+"heading": 130,
+"pitch": 4,
+"why": "частный сектор",
+"url": "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=49.400473,32.094821&heading=130&pitch=4&fov=100"
+}
+]
