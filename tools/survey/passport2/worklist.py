@@ -45,6 +45,7 @@ for b in d['buildings']:
     out.append({'id':b['id'],'lat':round(b['lat'],6),'lon':round(b['lon'],6),'area':b['area'],'size':f'{round(max(w,h))}×{round(min(w,h))}','tier':tier,'tags':t,
                 'shots':[[s[1],s[2],s[0],s[3]] for s in shots[:8]],'sat':[s[1] for s in sat[:2]]})
 out.sort(key=lambda o:(-o['lat'],o['lon']))
+for i,o in enumerate(out): o['n']=i+1
 json.dump(out,open(slug+'_work.json','w'),ensure_ascii=False,indent=0)
 c=collections.Counter(o['tier'] for o in out); print(len(out),dict(c))
 need=set()

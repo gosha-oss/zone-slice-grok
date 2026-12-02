@@ -10,3 +10,7 @@
 Готово: 1 Соснівський, 2 Дахнівський, 3 Перемога, 4 Благовісний, 5 Південний, 7 Митниця. Район 6 (Центральний, 518 зд.) отложен на после 7–11: prep.py slug готовит всё одной командой. Для жилых домов без кадра — autorows.py (строка по карте).
 Дальше по плану: 6 tsentralnyi (после 11), 8 bohdanivskyi, 9 pryportovyi, 10 sobornyi, 11 zelenyi, 12 pryvokzalnyi, 13 khimselyshche, 14 kryvalivskyi, 15 kalynovyi, 16 dniprovskyi, 17 cherkaskyi, 18 yablunevyi, 19 vne.
 После паспортов: деревья по районам (карта высот крон), затем сборка домов = Blender/Godot → сказать владельцу.
+
+## Прогресс 02.12 (продолжение)
+- Готовы паспорта: 1, 2, 3, 4, 5, 7, 8 (bohdanivskyi), 9 (pryportovyi), 10 (sobornyi). Документы проекта: claude/игра-01-паспорт-района-NN-<имя>.md
+- Дальше: 11 zelenyi, затем 6 tsentralnyi, 12–19.
