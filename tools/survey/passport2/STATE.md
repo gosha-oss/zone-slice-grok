@@ -7,6 +7,6 @@
 4) slug_rows.py (образец blahovisnyi_rows.py) → python3 mkdoc.py slug → slug_passport.md → project_write claude/игра-01-паспорт-района-NN-<имя>.md
 5) строка в штаб (абзац «Игры (чат 07.2), паспорта зданий»), скрипты в GitHub.
 Правила: без вывесок-брендов и имён, Google только справка; закрытые здания = «низкая» (решение владельца 23.11); владелец 02.12: «делай по полной, пока до Blender/Godot не дойдём» — не останавливаться на вопросы.
-Готово: 1 Соснівський, 2 Дахнівський, 3 Перемога, 4 Благовісний.
-Дальше по плану: 5 pivdennyi, 6 tsentralnyi, 7 mytnytsia, 8 bohdanivskyi, 9 pryportovyi, 10 sobornyi, 11 zelenyi, 12 pryvokzalnyi, 13 khimselyshche, 14 kryvalivskyi, 15 kalynovyi, 16 dniprovskyi, 17 cherkaskyi, 18 yablunevyi, 19 vne.
+Готово: 1 Соснівський, 2 Дахнівський, 3 Перемога, 4 Благовісний, 5 Південний. Для жилых домов без кадра — autorows.py (строка по карте).
+Дальше по плану: 6 tsentralnyi, 7 mytnytsia, 8 bohdanivskyi, 9 pryportovyi, 10 sobornyi, 11 zelenyi, 12 pryvokzalnyi, 13 khimselyshche, 14 kryvalivskyi, 15 kalynovyi, 16 dniprovskyi, 17 cherkaskyi, 18 yablunevyi, 19 vne.
 После паспортов: деревья по районам (карта высот крон), затем сборка домов = Blender/Godot → сказать владельцу.
