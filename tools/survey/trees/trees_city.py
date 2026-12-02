@@ -85,6 +85,40 @@ def load_zones():
     return res
 
 
+OSM_MAP = {'Aesculus': 'chestnut', 'Picea': 'spruce', 'Prunus': 'fruit', 'Malus': 'fruit', 'Pyrus': 'fruit', 'Cerasus': 'fruit',
+           'Tilia': 'lime', 'Acer': 'maple', 'Betula': 'birch', 'Quercus': 'oak', 'Populus': 'poplar', 'Robinia': 'acacia',
+           'Salix': 'willow', 'Juglans': 'walnut', 'Pinus': 'pine', 'Fraxinus': 'ash', 'Thuja': 'thuja', 'Alnus': 'alder'}
+OSM_ROW_STEP_M = 7.0     # ряд деревьев из OSM -> дерево каждые 7 м
+OSM_DEDUP_M = 3.0        # не ближе 3 м к дереву с карты крон
+
+
+def load_osm_trees():
+    """Деревья, нарисованные вручную в OSM (точки + ряды). Возвращает X, Y (EPSG:3857), метка породы, высота или nan."""
+    from shapely.geometry import LineString as LS
+    d = json.load(open(os.path.join(HERE, 'osm_trees.json')))
+    X, Y, TAG, HH = [], [], [], []
+    def add(lon, lat, tag, h):
+        x, y = T_FWD.transform(lon, lat); X.append(x); Y.append(y); TAG.append(tag); HH.append(h)
+    for t in d['trees']:
+        try: h = float(str(t['h']).replace('m', '').strip())
+        except Exception: h = float('nan')
+        add(t['lon'], t['lat'], t['sp'], h)
+    for r in d['rows']:
+        pts = [T_FWD.transform(a, b) for a, b in r['pts']]
+        ls = LS(pts); k = math.cos(math.radians(49.44)); step = OSM_ROW_STEP_M / k
+        n = max(1, int(ls.length // step))
+        for i in range(n + 1):
+            pt = ls.interpolate(min(ls.length, i * step + step / 2 if ls.length > step else ls.length / 2))
+            lon, lat = T_INV.transform(pt.x, pt.y); add(lon, lat, r['sp'], float('nan'))
+    return np.array(X), np.array(Y), TAG, np.array(HH)
+
+
+def osm_species(tag):
+    for g, sp in OSM_MAP.items():
+        if tag.startswith(g): return sp
+    return None
+
+
 def poly3857(coords):
     xs, ys = T_FWD.transform([c[0] for c in coords], [c[1] for c in coords])
     return list(zip(xs, ys))
@@ -96,7 +130,7 @@ def rast(shapes, out_shape, T, fill=0, val=1, dtype='uint8'):
     return rasterize([(s, val) for s in shapes], out_shape=out_shape, transform=T, fill=fill, dtype=dtype)
 
 
-def process(slug, zones, seed=7):
+def process(slug, zones, seed=7, osm=None):
     t0 = time.time()
     dpath = os.path.join(HERE, '..', 'pilot', 'district.json') if slug == 'lunacharka' else f'{Q}/{slug}/district.json'
     d = json.load(open(dpath))
@@ -124,7 +158,8 @@ def process(slug, zones, seed=7):
         ls = LineString(poly3857(pts))
         road_lines.append(ls)
         road_mask.append(ls.buffer(ROAD_HALF.get(r.get('hw'), 2) / k))
-    masks = bld_all + road_mask
+    masks = bld_all        # дороги кроны больше не режут (деревья нависают над проезжей частью)
+    road_t = STRtree(road_mask) if road_mask else None
     tree_m = STRtree(masks) if masks else None
     sm_t = STRtree(bld_small) if bld_small else None
     bg_t = STRtree(bld_big) if bld_big else None
@@ -163,6 +198,12 @@ def process(slug, zones, seed=7):
                 else:
                     blk = np.zeros(shp, bool)
                 h[blk | ~inside] = 0
+                # ---- проезжая часть: ствол не может стоять на асфальте ----
+                if road_t is not None:
+                    carr = rast([road_mask[i] for i in road_t.query(bounds)], shp, T).astype(bool)
+                else:
+                    carr = np.zeros(shp, bool)
+                carr_idx = ndi.distance_transform_edt(carr, return_distances=False, return_indices=True) if carr.any() else None
                 cover_px += int(((h >= MIN_H) & core).sum()); inside_px += int((inside & core).sum())
                 hs = ndi.gaussian_filter(h, 1.0)
                 pk_r, pk_c, pk_src = [], [], []
@@ -182,7 +223,7 @@ def process(slug, zones, seed=7):
                     big = big[big > 0]
                     if len(big):
                         edge = ndi.distance_transform_edt(h >= MIN_H) * pm
-                        cand_all = core & (edge >= FILL_EDGE_M) & (h >= 5)
+                        cand_all = core & (edge >= FILL_EDGE_M) & (h >= 5) & ~carr
                         ex_xy = np.c_[pk_c, pk_r] * pm if len(pk_r) else np.zeros((0, 2))
                         ktree = cKDTree(ex_xy) if len(ex_xy) else None
                         objs = ndi.find_objects(lab)
@@ -208,6 +249,30 @@ def process(slug, zones, seed=7):
                                 add_r.append(yy[i]); add_c.append(xx[i])
                                 if len(acc) >= quota: break
                 add_r = np.array(add_r, int); add_c = np.array(add_c, int)
+                # ---- деревья, нарисованные в OSM (вручную), без дублей с картой крон ----
+                osm_i = np.zeros(0, int); osm_r = np.zeros(0, int); osm_c = np.zeros(0, int)
+                if osm is not None:
+                    OX, OY, OT, OH = osm
+                    b0 = bounds.bounds
+                    ii = np.where((OX >= b0[0]) & (OX <= b0[2]) & (OY >= b0[1]) & (OY <= b0[3]))[0]
+                    if len(ii):
+                        cc = np.floor((OX[ii] - T.c) / T.a).astype(int); rr = np.floor((OY[ii] - T.f) / T.e).astype(int)
+                        ok = (rr >= 0) & (rr < shp[0]) & (cc >= 0) & (cc < shp[1])
+                        ii, rr, cc = ii[ok], rr[ok], cc[ok]
+                        ok = core[rr, cc] & inside[rr, cc]
+                        ii, rr, cc = ii[ok], rr[ok], cc[ok]
+                        ex = [np.c_[pk_c, pk_r] * pm] if len(pk_r) else []
+                        if len(add_r): ex.append(np.c_[add_c, add_r] * pm)
+                        if len(ii) and ex:
+                            ktr = cKDTree(np.vstack(ex))
+                            ok = ktr.query(np.c_[cc, rr] * pm)[0] >= OSM_DEDUP_M
+                            ii, rr, cc = ii[ok], rr[ok], cc[ok]
+                        if len(ii) > 1:   # дубли внутри OSM (точка рядом с рядом)
+                            pairs = cKDTree(np.c_[cc, rr] * pm).query_pairs(1.5)
+                            drop = {max(a, b) for a, b in pairs}
+                            keep = np.array([i for i in range(len(ii)) if i not in drop], int)
+                            ii, rr, cc = ii[keep], rr[keep], cc[keep]
+                        osm_i, osm_r, osm_c = ii, rr, cc
                 # ---- растры для пород ----
                 zr = np.zeros(shp, np.uint8)
                 for cname in ZPRIO:
@@ -231,18 +296,37 @@ def process(slug, zones, seed=7):
                 dbg = ndi.uniform_filter(bgm.astype('float32'), size=size)
                 # ---- собираем деревья блока ----
                 for src_name, rr_, cc_ in (('chm', pk_r[pk_core] if len(pk_r) else pk_r, pk_c[pk_core] if len(pk_r) else pk_c),
-                                           ('fill', add_r, add_c)):
+                                           ('fill', add_r, add_c), ('osm', osm_r, osm_c)):
                     if len(rr_) == 0: continue
                     if src_name == 'chm':   # как раньше: максимум по окну 3x3 вокруг вершины
                         rows = np.clip(rr_, 1, shp[0] - 2)[:, None, None] + np.arange(-1, 2)[None, :, None]
                         cols = np.clip(cc_, 1, shp[1] - 2)[:, None, None] + np.arange(-1, 2)[None, None, :]
                         hh = h[rows, cols].reshape(len(rr_), -1).max(1)
+                    elif src_name == 'osm':
+                        rows = np.clip(rr_, 1, shp[0] - 2)[:, None, None] + np.arange(-1, 2)[None, :, None]
+                        cols = np.clip(cc_, 1, shp[1] - 2)[:, None, None] + np.arange(-1, 2)[None, None, :]
+                        hh = h[rows, cols].reshape(len(rr_), -1).max(1).astype('float64')
+                        oh = OH[osm_i]
+                        hh = np.where(np.isfinite(oh), oh, np.where(hh >= MIN_H, hh, 8.0))   # нет высоты -> 8 м
                     else:
                         hh = h[rr_, cc_]
+                    if carr_idx is not None and len(rr_):
+                        rr_ = rr_.copy(); cc_ = cc_.copy()
+                        on = carr[rr_, cc_]
+                        if on.any():
+                            nr = carr_idx[0][rr_[on], cc_[on]]; nc = carr_idx[1][rr_[on], cc_[on]]
+                            ok = inside[nr, nc]               # не выносим за границу района
+                            idx = np.where(on)[0][ok]
+                            rr_[idx] = nr[ok]; cc_[idx] = nc[ok]
                     X = T.c + (cc_ + 0.5) * T.a; Y = T.f + (rr_ + 0.5) * T.e
                     lon, lat = T_INV.transform(X, Y)
                     zc = zr[rr_, cc_]
                     sp = pick_species(rng, zc, wd[rr_, cc_], rd[rr_, cc_], dsm[rr_, cc_], dbg[rr_, cc_], hh)
+                    if src_name == 'osm':   # порода из тегов OSM, если указана
+                        for j in range(len(sp)):
+                            o = osm_species(OT[osm_i[j]])
+                            if o: sp[j] = o
+                            elif OT[osm_i[j]] == 'needleleaved': sp[j] = 'spruce'
                     for i in range(len(rr_)):
                         hv = float(hh[i])
                         trees.append({'lat': round(float(lat[i]), 7), 'lon': round(float(lon[i]), 7), 'h': round(hv, 1),
@@ -253,13 +337,13 @@ def process(slug, zones, seed=7):
     sc = Counter(t['sp'] for t in trees)
     res = {'credit': 'Meta and WRI, source imagery © Maxar; OpenStreetMap contributors (зоны)', 'district': slug,
            'count': len(trees), 'count_chm': sum(t['src'] == 'chm' for t in trees),
-           'count_fill': sum(t['src'] == 'fill' for t in trees),
+           'count_fill': sum(t['src'] == 'fill' for t in trees), 'count_osm': sum(t['src'] == 'osm' for t in trees),
            'canopy_cover': round(cover_px / max(1, inside_px), 3),
            'params': {'MIN_H': MIN_H, 'BLD_BUF': BLD_BUF, 'BIG_M2': BIG_M2, 'FILL_PER_1000': FILL_PER_1000,
                       'FILL_SPACING_M': FILL_SPACING_M, 'FILL_EDGE_M': FILL_EDGE_M},
            'species_count': dict(sc), 'trees': trees}
     json.dump(res, open(f'{OUT}/trees_{slug}.json', 'w'), ensure_ascii=False, separators=(',', ':'))
-    print(f'{slug}: деревьев {len(trees)} (карта {res["count_chm"]}, догущение {res["count_fill"]}), '
+    print(f'{slug}: деревьев {len(trees)} (карта {res["count_chm"]}, догущение {res["count_fill"]}, OSM {res["count_osm"]}), '
           f'кроны {res["canopy_cover"]}, {time.time() - t0:.0f} с', flush=True)
     return res
 
@@ -287,10 +371,11 @@ def pick_species(rng, zc, wd, rd, dsm, dbg, hh):
 if __name__ == '__main__':
     arg = sys.argv[1]
     zones = load_zones()
+    osm = load_osm_trees()
     if arg == 'all':
         slugs = ['lunacharka'] + sorted(os.listdir(Q))
         slugs = [s for s in slugs if s == 'lunacharka' or os.path.exists(f'{Q}/{s}/district.json')]
     else:
         slugs = [arg]
     for s in slugs:
-        process(s, zones)
+        process(s, zones, osm=osm)

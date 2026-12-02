@@ -92,7 +92,7 @@ def draw(slug, W):
     handles = [Patch(facecolor=COL[s], label=f'{RU[s]} {c}') for s, c in items]
     fig.legend(handles=handles, loc='lower center', ncol=min(8, len(handles)), fontsize=9, frameon=False,
                bbox_to_anchor=(0.5, 0.0))
-    fig.text(0.01, 1 - 0.012, f'{NAMES[slug]}: деревьев {r["count"]} (по карте крон {r["count_chm"]}, догущение {r["count_fill"]}), '
+    fig.text(0.01, 1 - 0.012, f'{NAMES[slug]}: деревьев {r["count"]} (по карте крон {r["count_chm"]}, догущение {r["count_fill"]}, из OSM {r.get("count_osm", 0)}), '
              f'крона занимает {round(r["canopy_cover"] * 100)}% района; серое — дома, красные точки — входы из OSM, голубое — вода',
              fontsize=10, va='top')
     fig.text(0.01, 0.0, '', fontsize=1)
