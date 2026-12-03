@@ -654,7 +654,13 @@ def classify(t, area):
 
 entrance_nodes = {n["id"]: n["tags"]["entrance"] for n in tagged_nodes if "entrance" in n["tags"]}
 buildings = []
-def add_building(p, t, w=None):
+PASSPORT = {}
+_pp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city_passport.json")
+if os.path.exists(_pp):
+    PASSPORT = json.load(open(_pp, encoding="utf-8"))
+print("паспортов зданий:", len(PASSPORT))
+pp_used = 0
+def add_building(p, t, w=None, oid=None):
     p = clean_ring(p)
     if len(p) < 3:
         return
@@ -664,10 +670,19 @@ def add_building(p, t, w=None):
     if a2 < 0:
         p = p[::-1]
     kind, h = classify(t, abs(a2) / 2)
+    global pp_used
+    oid = w["id"] if w else oid
+    st = PASSPORT.get(str(oid))
+    if st:
+        pp_used += 1
+        # этажи из паспорта — когда на карте нет ни высоты, ни этажей, а уверенность не низкая
+        if st.get("lv") and st.get("conf", 0) >= 1 and "height" not in t and "building:levels" not in t:
+            h = st["lv"] * 3.0 + 0.8
+            if st["lv"] >= 4 and kind in (0, 1): kind = 2
     xs = [q[0] for q in p]; zs = [q[1] for q in p]
     ys = sample_tri(Hf, xs, zs)
     buildings.append({"kind": kind, "h": h, "pts": p, "base": float(np.mean(ys)), "lo": float(np.min(ys)),
-                      "cx": sum(xs) / len(xs), "cz": sum(zs) / len(zs), "tags": t,
+                      "cx": sum(xs) / len(xs), "cz": sum(zs) / len(zs), "tags": t, "st": st,
                       "ent": [(nodes[n][0], nodes[n][1], entrance_nodes[n]) for n in w["nodes"] if n in entrance_nodes] if w else []})
 for w in area_ways:
     if "building" in w["tags"] and w["tags"]["building"] != "no":
@@ -677,8 +692,8 @@ for r in rels:
     if "building" in t and t.get("type") == "multipolygon":
         outer, _ = rel_rings(r)
         for ring in outer:
-            add_building(ring, t)
-print("домов:", len(buildings))
+            add_building(ring, t, None, r["id"])
+print("домов:", len(buildings), "с паспортом:", pp_used)
 
 # ---------- заборы ----------
 BARRIER_H = {"fence": 1.8, "wall": 2.0, "hedge": 1.2, "retaining_wall": 1.5, "city_wall": 3.0, "guard_rail": 0.8, "handrail": 1.0}
@@ -1525,6 +1540,17 @@ def edge_normal(P, x, z):
     return nx_, nz_
 def free_spot(x, z):
     return not (fhit(bld_mask, [x], [z])[0] or fhit(car_mask, [x], [z])[0])
+_D8 = [(0, -1), (0.7071, -0.7071), (1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0), (-0.7071, -0.7071)]
+def pp_dir(b):
+    """сторона входа из паспорта: вектор (x, z) или None"""
+    st = b.get("st")
+    if not st or not st.get("ent") or st.get("conf", 0) < 1: return None
+    x = sum(_D8[i][0] for i in range(8) if st["ent"] >> i & 1); z = sum(_D8[i][1] for i in range(8) if st["ent"] >> i & 1)
+    n_ = math.hypot(x, z)
+    return (x / n_, z / n_) if n_ > 0.3 else None
+def dir_bit(x, z):
+    return max(range(8), key=lambda i: _D8[i][0] * x + _D8[i][1] * z)
+n_pp_side = 0
 n_ent = n_door = n_pub = n_gar = 0
 for b in buildings:
     P = b["pts"]; k_ = b["kind"]; t = b["tags"]
@@ -1545,6 +1571,10 @@ for b in buildings:
                 sgn = -1 if (ax - c[0]) * v[0] + (az - c[1]) * v[1] > 0 else 1
         else:
             sgn = 1 if sp > sm else -1
+        pd_ = pp_dir(b)
+        if pd_ and not spots and abs(pd_[0] * v[0] + pd_[1] * v[1]) > 0.5:
+            sgn = 1 if pd_[0] * v[0] + pd_[1] * v[1] > 0 else -1; n_pp_side += 1
+        b["ent_bit"] = dir_bit(v[0] * sgn, v[1] * sgn) if not spots else dir_bit(spots[0][2], spots[0][3])
         if not spots:
             ln = u1 - u0
             n_ = max(1, int(round(ln / (24.0 if b["h"] > 20 else 18.0))))
@@ -1599,6 +1629,8 @@ for b in buildings:
             ax, az, _, _, _ = at(car[b_[1]], b_[2])
             c, u, v, u0, u1, v0, v1 = obb(P)
             dx, dz = ax - c[0], az - c[1]
+            pd_ = pp_dir(b)
+            if pd_: dx, dz = pd_[0] * 100.0, pd_[1] * 100.0; n_pp_side += 1
             cands = [(dx * v[0] + dz * v[1], u, v, (u0 + u1) / 2, 1), (-(dx * v[0] + dz * v[1]), u, v, (u0 + u1) / 2, -1),
                      (dx * u[0] + dz * u[1], v, u, (v0 + v1) / 2, 1), (-(dx * u[0] + dz * u[1]), v, u, (v0 + v1) / 2, -1)]
             _, a_ax, b_ax, aa, sgn = max(cands, key=lambda q_: q_[0])
@@ -1622,6 +1654,7 @@ for b in buildings:
             wp = wall_point(P, c, a_ax, b_ax, a0 + (i + 0.5) * wd / n_, sgn)
             if wp:
                 n_gar += bool(add_forced(24, wp[0] + b_ax[0] * sgn * 0.03, wp[1] + b_ax[1] * sgn * 0.03, yaw_of(b_ax[0] * sgn, b_ax[1] * sgn), hsh(seed, i) % 5))
+print("сторона входа взята из паспорта у", n_pp_side, "зданий")
 print("подъездов:", n_ent, "дверей частных домов:", n_door, "входов в магазины и учреждения:", n_pub, "гаражных ворот:", n_gar)
 for gx, gz, yw in gate_spots:
     add_prop(props, 8, gx, gz, yw, 1)
@@ -1644,13 +1677,33 @@ def add_tree(x, z, var, seed):
         return False
     return add_prop(props, 20, x, z, float(seed % 360), var)
 n_tree = n_row = n_out = 0
-for n in tagged_nodes:
+# деревья v2: файлы trees_*.json (карта крон Meta/WRI + догущение + OSM) в папке SRC/trees — тогда деревья берутся только из них
+TREE_SP = {"poplar": 1, "pine": 2, "chestnut": 3, "oak": 3, "walnut": 3, "birch": 4, "fruit": 5, "spruce": 6, "thuja": 6}
+tree_files = sorted(glob.glob(os.path.join(SRC, "trees", "trees_*.json")))
+n_v2 = 0
+if tree_files:
+    seen_t = set(); TX_, TZ_, TV_ = [], [], []
+    for f in tree_files:
+        for t in json.load(open(f, encoding="utf-8"))["trees"]:
+            x = (t["lon"] - LON0) * MLON; z = -(t["lat"] - LAT0) * MLAT
+            k = (int(round(x)), int(round(z)))
+            if k in seen_t: continue
+            seen_t.add(k)
+            TX_.append(x); TZ_.append(z); TV_.append(TREE_SP.get(t["sp"], 0) | (min(31, max(1, int(round(t["h"])) - 2)) << 3))
+    TY_ = sample_tri(Hf, TX_, TZ_)
+    for x, z, y, var in zip(TX_, TZ_, TY_, TV_):
+        n_v2 += bool(add_prop(props, 20, x, z, float(hsh(int(x * 10), int(z * 10)) % 360), var, float(y)))
+    print("деревьев v2 (карта крон):", n_v2, "из", len(TX_), "файлов", len(tree_files))
+    tagged_nodes_t, ways_t, car_t = [], {}, []
+else:
+    tagged_nodes_t, ways_t, car_t = tagged_nodes, ways, car
+for n in tagged_nodes_t:
     t = n["tags"]
     if t.get("natural") == "tree":
         x, z = nodes[n["id"]]
         sd = hsh(n["id"])
         n_tree += bool(add_tree(x, z, tree_var(sd, x, z, t.get("leaf_type") == "needleleaved", t.get("genus", t.get("species", ""))), sd))
-for w in ways.values():
+for w in ways_t.values():
     t = w.get("tags", {})
     if t.get("natural") == "tree_row":
         P = way_pts(w)
@@ -1665,7 +1718,7 @@ for w in ways.values():
         for k, (x, z) in enumerate(resample(P, 7.5)):
             j = hsh(sd, k)
             n_row += bool(add_tree(x + (j % 13 - 6) / 10.0, z + (j // 13 % 13 - 6) / 10.0, var, j))
-for r in car:
+for r in car_t:
     if r["ref"] not in ("trunk", "primary", "secondary", "tertiary") or r["bridge"] or r["L"] < 30:
         continue
     ss = np.arange(4.0, r["L"] - 4.0, 9.0)
@@ -1869,6 +1922,13 @@ for c, d in chunks.items():
     out += struct.pack("<H", len(bl))
     for b in bl:
         out += struct.pack("<BBhH", b["kind"], len(b["pts"]), i16(b["base"] * 100), min(65535, int(round(b["h"] * 10))))
+        st = b.get("st") or {}
+        rgb = st.get("rgb") or (0, 0, 0)
+        ent_m = (1 << b["ent_bit"]) if "ent_bit" in b else st.get("ent", 0)
+        bal = st.get("bal") or (b["kind"] == 2 and b["h"] >= 12.0 and not st)      # панельки и хрущёвки без паспорта: балконы по правилу
+        flags = (1 if st else 0) | (2 if bal else 0) | (4 if st.get("roof") else 0) | (8 if st.get("res") else 0)
+        lv_pp = st.get("lv", 0) if abs(st.get("lv", 0) * 3.0 + 0.8 - b["h"]) < 2.0 else 0
+        out += struct.pack("<BBBBBBB", rgb[0], rgb[1], rgb[2], flags, ent_m, min(255, lv_pp), st.get("bald", 0))
         for x, z in b["pts"]:
             out += struct.pack("<hh", i16((x - ox) / U), i16((z - oz) / U))
     rl = d["r"][:65535]
@@ -1974,7 +2034,7 @@ if "home" not in spawns:
     spawns["home"] = [0.0, 0.0]
 
 meta = {
-    "version": 5, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
+    "version": 6, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
     "x0": X0, "z0": Z0, "nx": NX, "nz": NZ, "chunk": CHUNK, "cell": CELL, "sea_level_offset": YOFF,
     "spawns": spawns, "spawn_yaw": extra.get("spawn_yaw", 0), "exits": exits, "places": places,
     "counts": {"buildings": len(buildings), "roads": len(roads), "barriers": len(barriers), "pois": len(pois), "lines": len(lines), "decals": len(decals), "props": len(props)},

@@ -197,13 +197,14 @@ func _features(p: int) -> ArrayMesh:
 		var npts := g[p + 1]
 		var base_y := g.decode_s16(p + 2) * 0.01
 		var height := g.decode_u16(p + 4) * 0.1
-		p += 6
+		var sp := p + 6      # 7 байт стиля из паспорта
+		p += 13
 		var poly := PackedVector2Array()
 		poly.resize(npts)
 		for k in npts:
 			poly[k] = Vector2(g.decode_s16(p) * U, g.decode_s16(p + 2) * U)
 			p += 4
-		_building(poly, base_y, height, kind, p)
+		_building(poly, base_y, height, kind, p, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
 	# дороги
 	var nr := g.decode_u16(p); p += 2
 	for _r in nr:
@@ -273,12 +274,21 @@ func _features(p: int) -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return m
 
-func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int, seed_i: int) -> void:
+const DIR8: Array[Vector2] = [Vector2(0, -1), Vector2(0.7071, -0.7071), Vector2(1, 0), Vector2(0.7071, 0.7071), Vector2(0, 1), Vector2(-0.7071, 0.7071), Vector2(-1, 0), Vector2(-0.7071, -0.7071)]
+const ROOF_COLORS: Array[Color] = [Color(0.42, 0.22, 0.18), Color(0.36, 0.36, 0.38), Color(0.30, 0.24, 0.20), Color(0.46, 0.30, 0.22), Color(0.25, 0.30, 0.27)]
+const GLASS := Color(0.13, 0.17, 0.22)
+
+## Дом. Стиль из паспорта: цвет стен (sr,sg,sb; 0 = нет), flags (1 паспорт, 2 балконы, 4 скатная крыша, 8 жилой),
+## ent — стороны входа (бит 0 север, дальше по часовой через 45°), lv — этажи, bald — стороны балконов.
+func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int, seed_i: int, sr: int = 0, sg: int = 0, sb: int = 0, flags: int = 0, ent: int = 0, lv: int = 0, bald: int = 0) -> void:
 	var n := poly.size()
 	if n < 3:
 		return
 	var c := BUILDING_COLORS[mini(kind, BUILDING_COLORS.size() - 1)]
-	var shade := 0.94 + 0.10 * float((seed_i * 2654435761) & 0xFF) / 255.0
+	if sr + sg + sb > 0:
+		c = Color(sr / 255.0, sg / 255.0, sb / 255.0)
+	var hsh := (seed_i * 2654435761) & 0xFFFF
+	var shade := 0.94 + 0.10 * float(hsh & 0xFF) / 255.0
 	c = Color(c.r * shade, c.g * shade, c.b * shade)
 	var top := base_y + height
 	var bot := base_y - WALL_DOWN
@@ -286,23 +296,117 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 		var a := poly[k]
 		var b := poly[(k + 1) % n]
 		_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, c)
-	var tri := Geometry2D.triangulate_polygon(poly)
-	if tri.is_empty():
+	var pitched := (kind == 1 or (flags & 4) != 0) and height < 12.5
+	if pitched and n == 4 and _hip_roof(poly, top, ROOF_COLORS[(hsh >> 8) % ROOF_COLORS.size()]):
+		pass
+	else:
+		var tri := Geometry2D.triangulate_polygon(poly)
+		if tri.is_empty():
+			return
+		var base := v.size()
+		var rc := Color(c.r * 0.82, c.g * 0.82, c.b * 0.82)
+		if pitched:
+			rc = ROOF_COLORS[(hsh >> 8) % ROOF_COLORS.size()]
+		for k in n:
+			v.push_back(Vector3(poly[k].x, top, poly[k].y))
+			nrm.push_back(Vector3.UP)
+			col.push_back(rc)
+		for t in range(0, tri.size(), 3):
+			var a := poly[tri[t]]
+			var b := poly[tri[t + 1]]
+			var d := poly[tri[t + 2]]
+			if (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0.0:
+				idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 1]); idx.push_back(base + tri[t + 2])
+			else:
+				idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 2]); idx.push_back(base + tri[t + 1])
+	# фасад: окна, входы, балконы (видны только вблизи)
+	var has_pp := (flags & 1) != 0
+	if kind == 4 or (kind == 3 and not has_pp) or (height < 7.5 and not has_pp):
 		return
-	var base := v.size()
-	var rc := Color(c.r * 0.82, c.g * 0.82, c.b * 0.82)
+	var floors := lv if lv > 0 else maxi(1, int(round((height - 0.8) / 3.0)))
+	var fh := height / float(floors)
+	if fh < 2.4 or fh > 6.0:
+		floors = maxi(1, int(round(height / 3.0)))
+		fh = height / float(floors)
+	var was := _det
+	_det = true
+	# стороны: наружная нормаль каждой стены (x, z)
+	var norms := PackedVector2Array()
+	var lens := PackedFloat32Array()
 	for k in n:
-		v.push_back(Vector3(poly[k].x, top, poly[k].y))
-		nrm.push_back(Vector3.UP)
-		col.push_back(rc)
-	for t in range(0, tri.size(), 3):
-		var a := poly[tri[t]]
-		var b := poly[tri[t + 1]]
-		var d := poly[tri[t + 2]]
-		if (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0.0:
-			idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 1]); idx.push_back(base + tri[t + 2])
-		else:
-			idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 2]); idx.push_back(base + tri[t + 1])
+		var d := poly[(k + 1) % n] - poly[k]
+		lens.push_back(d.length())
+		norms.push_back(Vector2(d.y, -d.x).normalized() if d.length_squared() > 0.0001 else Vector2.ZERO)
+	# балконы: стороны из паспорта, иначе напротив входов
+	var bmask := 0
+	if (flags & 2) != 0 and floors >= 2:
+		bmask = bald
+		if bmask == 0:
+			for bit in 8:
+				if (ent >> bit) & 1 == 1:
+					bmask |= 1 << ((bit + 4) % 8)
+	var wc := Color(GLASS.r * shade, GLASS.g * shade, GLASS.b * shade)
+	var bc := Color(c.r * 0.9, c.g * 0.9, c.b * 0.9)
+	for k in n:
+		var L := lens[k]
+		if L < 5.0:
+			continue
+		var nn := Vector3(norms[k].x, 0.0, norms[k].y)
+		var u := Vector3(-nn.z, 0.0, nn.x)
+		var a := Vector3(poly[k].x, base_y, poly[k].y)
+		var b2 := Vector3(poly[(k + 1) % n].x, base_y, poly[(k + 1) % n].y)
+		var along := (b2 - a) / L
+		var bays := maxi(1, int(L / 3.2))
+		var balc := false
+		for bit in 8:
+			if (bmask >> bit) & 1 == 1 and norms[k].dot(DIR8[bit]) > 0.8 and L > 9.0:
+				balc = true
+		for fl in floors:
+			var y := base_y + fl * fh + minf(1.0, fh * 0.33)
+			var wh := minf(1.45, fh * 0.5)
+			for q in bays:
+				var pos := a + along * ((q + 0.5) * L / float(bays))
+				# первый этаж: окно почти в плоскости стены, чтобы дверь и козырёк подъезда его закрывали
+				var w0 := pos + nn * (0.012 if fl == 0 else 0.05) + Vector3.UP * (y - base_y)
+				_pq(w0 - along * 0.7, w0 + along * 0.7, w0 + along * 0.7 + Vector3.UP * wh, w0 - along * 0.7 + Vector3.UP * wh, wc, nn)
+				if balc and fl >= 1 and q % 2 == 0:
+					_pbox(w0 + nn * 0.5 + Vector3.UP * 0.4, along * 1.4, nn * 0.5, Vector3.UP * 0.55, bc)
+	_det = was
+
+## Вальмовая крыша на четырёхугольном доме. Возвращает false, если контур не подходит.
+func _hip_roof(poly: PackedVector2Array, top: float, rc: Color) -> bool:
+	var e0 := (poly[1] - poly[0]).length()
+	var e1 := (poly[2] - poly[1]).length()
+	if e0 < 2.5 or e1 < 2.5 or e0 > 40.0 or e1 > 40.0:
+		return false
+	var A := poly[0]; var B := poly[1]; var C := poly[2]; var D := poly[3]
+	if e0 < e1:
+		A = poly[1]; B = poly[2]; C = poly[3]; D = poly[0]
+	# A-B и C-D — длинные стороны; конёк вдоль них
+	var m1 := (A + D) * 0.5
+	var m2 := (B + C) * 0.5
+	var short_len := (D - A).length()
+	var long_len := (m2 - m1).length()
+	var inset := minf(short_len * 0.5, long_len * 0.45) / maxf(long_len, 0.01)
+	var rh := clampf(short_len * 0.28, 1.2, 3.2)
+	var r1 := m1.lerp(m2, inset)
+	var r2 := m2.lerp(m1, inset)
+	var ov := 0.35
+	var cen := (A + B + C + D) * 0.25
+	var P: Array[Vector3] = []
+	for q: Vector2 in [A, B, C, D]:
+		var o := q + (q - cen).normalized() * ov
+		P.push_back(Vector3(o.x, top, o.y))
+	var R1 := Vector3(r1.x, top + rh, r1.y)
+	var R2 := Vector3(r2.x, top + rh, r2.y)
+	var was := _det
+	_det = false
+	_pq(P[0], P[1], R2, R1, rc, Vector3.UP)
+	_pq(P[2], P[3], R1, R2, Color(rc.r * 0.9, rc.g * 0.9, rc.b * 0.9), Vector3.UP)
+	_pq(P[1], P[2], R2, R2, Color(rc.r * 0.8, rc.g * 0.8, rc.b * 0.8), Vector3.UP)
+	_pq(P[3], P[0], R1, R1, Color(rc.r * 0.85, rc.g * 0.85, rc.b * 0.85), Vector3.UP)
+	_det = was
+	return true
 
 ## Вертикальная стенка от p к q. Лицом наружу, если контур идёт «по часовой» при взгляде сверху.
 func _wall(p: Vector3, q: Vector3, pb: float, qb: float, pt: float, qt: float, c: Color) -> void:
@@ -1093,9 +1197,16 @@ func _crown(c: Vector3, rx: float, ry: float, color: Color, rot: float) -> void:
 	for k in range(1, seg - 1):
 		idx.push_back(l0); idx.push_back(l0 + k); idx.push_back(l0 + k + 1)
 
+const TREE_NOM: Array[float] = [8.9, 17.0, 13.6, 11.6, 11.8, 5.2, 9.5]
+
+## Дерево. species: младшие 3 бита — порода, старшие 5 — высота по карте крон (метры минус 2; 0 = нет данных).
 func _tree(p: Vector3, species: int, yaw: float) -> void:
 	var hsh_i := int(absf(p.x) * 31.0 + absf(p.z) * 17.0 + yaw)
 	var sc := 0.82 + 0.40 * float(hsh_i % 16) / 15.0
+	var hk := species >> 3
+	species = species & 7
+	if hk > 0:
+		sc = clampf(float(hk + 2) / TREE_NOM[mini(species, 6)], 0.35, 2.4)
 	var tint := 0.88 + 0.24 * float((hsh_i / 16) % 8) / 7.0
 	var rot := deg_to_rad(yaw)
 	var up := Vector3.UP

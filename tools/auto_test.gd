@@ -8,6 +8,9 @@ var fails: Array[String] = []
 func start(main_node: Node, dir: String) -> void:
 	main = main_node
 	out_dir = dir
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--radius="):      # для проверки на слабой машине: меньше радиус города
+			main.city.view_radius = float(a.trim_prefix("--radius="))
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	_run.call_deferred()
 
@@ -45,7 +48,25 @@ func _check(cond: bool, text: String) -> void:
 	if not cond:
 		fails.append(text)
 
+## Только снимки: --shots=x,z,вверх,поворот,наклон,час,лёт(0/1);… (вместе с --autotest=ПАПКА)
+func _only_shots(spec: String) -> void:
+	GameClock.paused = true
+	await _wait_city()
+	var k := 0
+	for part in spec.split(";", false):
+		var f := part.split_floats(",")
+		if f.size() < 7:
+			continue
+		await _goto(f[0], f[1], f[2], f[3], f[4], f[5], f[6] > 0.5)
+		k += 1
+		await _shot("shot_%02d" % k)
+	get_tree().quit(0)
+
 func _run() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			await _only_shots(a.trim_prefix("--shots="))
+			return
 	GameClock.paused = true
 	var p: CharacterBody3D = main.player
 	await _wait_city()
