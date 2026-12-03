@@ -658,7 +658,12 @@ PASSPORT = {}
 _pp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city_passport.json")
 if os.path.exists(_pp):
     PASSPORT = json.load(open(_pp, encoding="utf-8"))
-print("паспортов зданий:", len(PASSPORT))
+PP_ADDR = {}
+_pa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city_passport_addr.json")
+if os.path.exists(_pa):
+    for r_ in json.load(open(_pa, encoding="utf-8"))["rows"]:
+        PP_ADDR[(r_["street"].lower(), r_["num"].lower().replace(" ", ""))] = {k_: v_ for k_, v_ in r_.items() if k_ not in ("street", "num")}
+print("паспортов зданий:", len(PASSPORT), "по адресу:", len(PP_ADDR))
 pp_used = 0
 def add_building(p, t, w=None, oid=None):
     p = clean_ring(p)
@@ -673,6 +678,11 @@ def add_building(p, t, w=None, oid=None):
     global pp_used
     oid = w["id"] if w else oid
     st = PASSPORT.get(str(oid))
+    if not st and PP_ADDR and t.get("addr:housenumber") and t.get("addr:street"):
+        num_ = t["addr:housenumber"].lower().replace(" ", "").replace("a", "а")
+        for w_ in t["addr:street"].lower().replace(",", " ").split():
+            if (w_, num_) in PP_ADDR:
+                st = PP_ADDR[(w_, num_)]; break
     if st:
         pp_used += 1
         # этажи из паспорта — когда на карте нет ни высоты, ни этажей, а уверенность не низкая
@@ -1926,7 +1936,7 @@ for c, d in chunks.items():
         rgb = st.get("rgb") or (0, 0, 0)
         ent_m = (1 << b["ent_bit"]) if "ent_bit" in b else st.get("ent", 0)
         bal = st.get("bal") or (b["kind"] == 2 and b["h"] >= 12.0 and not st)      # панельки и хрущёвки без паспорта: балконы по правилу
-        flags = (1 if st else 0) | (2 if bal else 0) | (4 if st.get("roof") else 0) | (8 if st.get("res") else 0)
+        flags = (1 if st else 0) | (2 if bal else 0) | (4 if st.get("roof") else 0) | (8 if st.get("res") else 0) | (st.get("mt", 0) << 4)
         lv_pp = st.get("lv", 0) if abs(st.get("lv", 0) * 3.0 + 0.8 - b["h"]) < 2.0 else 0
         out += struct.pack("<BBBBBBB", rgb[0], rgb[1], rgb[2], flags, ent_m, min(255, lv_pp), st.get("bald", 0))
         for x, z in b["pts"]:

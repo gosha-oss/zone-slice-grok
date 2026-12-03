@@ -278,7 +278,7 @@ const DIR8: Array[Vector2] = [Vector2(0, -1), Vector2(0.7071, -0.7071), Vector2(
 const ROOF_COLORS: Array[Color] = [Color(0.42, 0.22, 0.18), Color(0.36, 0.36, 0.38), Color(0.30, 0.24, 0.20), Color(0.46, 0.30, 0.22), Color(0.25, 0.30, 0.27)]
 const GLASS := Color(0.13, 0.17, 0.22)
 
-## Дом. Стиль из паспорта: цвет стен (sr,sg,sb; 0 = нет), flags (1 паспорт, 2 балконы, 4 скатная крыша, 8 жилой),
+## Дом. Стиль из паспорта: цвет стен (sr,sg,sb; 0 = нет), flags (1 паспорт, 2 балконы, 4 скатная крыша, 8 жилой, биты 4–5 материал: 1 кирпич, 2 панель, 3 штукатурка),
 ## ent — стороны входа (бит 0 север, дальше по часовой через 45°), lv — этажи, bald — стороны балконов.
 func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int, seed_i: int, sr: int = 0, sg: int = 0, sb: int = 0, flags: int = 0, ent: int = 0, lv: int = 0, bald: int = 0) -> void:
 	var n := poly.size()
@@ -361,6 +361,20 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 		for bit in 8:
 			if (bmask >> bit) & 1 == 1 and norms[k].dot(DIR8[bit]) > 0.8 and L > 9.0:
 				balc = true
+		# цоколь и швы панелей / пояса этажей — тёмные полоски (рисунок без текстур)
+		var mt := (flags >> 4) & 3
+		if L > 6.0 and floors >= 2:
+			var p0 := a + nn * 0.03
+			var p1 := b2 + nn * 0.03
+			_pq(p0 - Vector3.UP * 0.2, p1 - Vector3.UP * 0.2, p1 + Vector3.UP * 0.7, p0 + Vector3.UP * 0.7, Color(c.r * 0.62, c.g * 0.62, c.b * 0.64), nn)
+			if mt == 2 or (mt == 0 and kind == 2 and floors >= 9):
+				var seam := Color(c.r * 0.74, c.g * 0.74, c.b * 0.74)
+				for fl in range(1, floors):
+					var ys := Vector3.UP * (fl * fh)
+					_pq(p0 + ys - Vector3.UP * 0.04, p1 + ys - Vector3.UP * 0.04, p1 + ys + Vector3.UP * 0.04, p0 + ys + Vector3.UP * 0.04, seam, nn)
+				for q in range(1, bays):
+					var ps := a + along * (q * L / float(bays)) + nn * 0.03
+					_pq(ps - along * 0.035 + Vector3.UP * 0.7, ps + along * 0.035 + Vector3.UP * 0.7, ps + along * 0.035 + Vector3.UP * height, ps - along * 0.035 + Vector3.UP * height, seam, nn)
 		for fl in floors:
 			var y := base_y + fl * fh + minf(1.0, fh * 0.33)
 			var wh := minf(1.45, fh * 0.5)

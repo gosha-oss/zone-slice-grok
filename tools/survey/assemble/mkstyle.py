@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Паспорта 19 районов → tools/city_passport.json: OSM id → стиль дома для сборки города.
 Запуск: python3 mkstyle.py ПАПКА_ПАСПОРТОВ(*_passport.json) ВЫХОД.json
-Стиль: lv этажи, rgb цвет стен, ent маска сторон входа (бит 0 С, 1 СВ, 2 В, 3 ЮВ, 4 Ю, 5 ЮЗ, 6 З, 7 СЗ), bal балконы, roof 0 плоская / 1 скатная, conf уверенность."""
+Стиль: lv этажи, rgb цвет стен, ent маска сторон входа (бит 0 С, 1 СВ, 2 В, 3 ЮВ, 4 Ю, 5 ЮЗ, 6 З, 7 СЗ), bal балконы, roof 0 плоская / 1 скатная, conf уверенность, mt материал (1 кирпич, 2 панель, 3 штукатурка/плитка/обшивка)."""
 import json, glob, re, sys, os, collections
 SRC, OUT = sys.argv[1], sys.argv[2]
 DIRS = [("северо-восток", 1), ("северо-запад", 7), ("юго-восток", 3), ("юго-запад", 5), ("север", 0), ("восток", 2), ("юг", 4), ("запад", 6)]
@@ -54,6 +54,8 @@ for f in sorted(glob.glob(os.path.join(SRC, "*_passport.json"))):
                 if re.search(r"(балкон|лоджи)\w* (на |с |— )?" + wd, w): bd |= 1 << b
             if bd: s["bald"] = bd; s["bal"] = 1
             if re.search(r"двускатн|вальмов|шифер|черепиц|скатн|мансард", w): s["roof"] = 1
+            mt = 1 if "кирпич" in w else 2 if "панел" in w else 3 if re.search(r"штукатур|плитк|сайдинг|профлист", w) else 0
+            if mt: s["mt"] = mt
             if "жил" in what or "общежит" in what or "башня" in what: s["res"] = 1
             st[str(r["id"])] = s
             stat["всего"] += 1; stat["этажи"] += s["lv"] > 0; stat["цвет"] += "rgb" in s; stat["вход"] += s["ent"] > 0; stat["балконы"] += "bal" in s; stat["крыша скатная"] += "roof" in s
