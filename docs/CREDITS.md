@@ -5,6 +5,8 @@
 | Карта города (улицы, дома, вода, заборы, названия) | © участники OpenStreetMap, выгрузка download.openstreetmap.fr от 21.11.2026 | ODbL 1.0 | `city/*` |
 | Высоты местности | NASA SRTM (плитки N49E031, N49E032, зеркало AWS Terrain Tiles) | общественное достояние | `city/terrain.bin` |
 | Переходы, люки, решётки на дорогах (только в локальной сборке, в репозитории нет) | © Mapillary, данные по снимкам улиц | CC BY-SA 4.0 | `city/local_extra.json` |
+| Места и высоты деревьев | Meta и WRI, карта высот крон (High Resolution Canopy Height Maps; снимки © Maxar) | CC BY 4.0 | `city/geo.bin` |
+| Этажи, цвета стен, стороны входов | собственные паспорта зданий (описания по уличным кадрам и спутнику) | — | `tools/city_passport*.json`, `city/geo.bin` |
 | Движок | Godot Engine 4.7 | MIT | — |
 
 Платных ассетов нет.
