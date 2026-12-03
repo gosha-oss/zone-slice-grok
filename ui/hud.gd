@@ -9,6 +9,7 @@ var _debug: Label
 var _msg: Label
 var _hint: Label
 var _flash: Label
+var _speedo: Label
 var _hint_time: float = 0.0
 var _flash_time: float = 0.0
 var _show_debug: bool = true
@@ -30,8 +31,15 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flash = _label(Vector2.ZERO, 22)
 	_flash.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_flash.offset_top = 22
+	_flash.offset_top = 150
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speedo = _label(Vector2.ZERO, 44)
+	_speedo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_speedo.offset_left = -260
+	_speedo.offset_top = -130
+	_speedo.offset_right = -36
+	_speedo.offset_bottom = -70
+	_speedo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _label(pos: Vector2, size: int) -> Label:
 	var l := Label.new()
@@ -51,8 +59,13 @@ func show_message(text: String) -> void:
 	_msg.text = text
 
 func show_hint() -> void:
-	_hint.text = "WASD — идти · Shift — бег · Ctrl — присесть · Пробел — прыжок · M — карта\nТест: V — полёт · T — +1 час · [ ] — скорость времени · F5/F6/F7 — дальность · F3 — цифры"
+	_hint.text = "WASD — идти · Shift — бег · Ctrl — присесть · Пробел — прыжок · M — карта · E — сесть в машину · F8 — машину сюда\nТест: V — полёт · T — +1 час · [ ] — скорость времени · F5/F6/F7 — дальность · F3 — цифры"
 	_hint_time = 25.0
+
+## Подсказка внизу экрана на заданное время.
+func show_text(text: String, seconds: float) -> void:
+	_hint.text = text
+	_hint_time = seconds
 
 func flash(text: String) -> void:
 	_flash.text = text
@@ -74,6 +87,10 @@ func _process(delta: float) -> void:
 		if _flash_time <= 0.0:
 			_flash.text = ""
 	_debug.visible = _show_debug
+	var driving: bool = _player != null and _player.vehicle != null
+	_speedo.visible = driving
+	if driving:
+		_speedo.text = "%d км/ч" % int(round(_player.speed_kmh()))
 	if _show_debug and _player and _city:
 		var p := _player.global_position
 		var speed_note := ""

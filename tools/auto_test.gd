@@ -62,8 +62,63 @@ func _only_shots(spec: String) -> void:
 		await _shot("shot_%02d" % k)
 	get_tree().quit(0)
 
+## Проверка машины в городе: --drive=x,z (вместе с --autotest=ПАПКА)
+func _drive(spec: String) -> void:
+	GameClock.paused = true
+	var f := spec.split_floats(",")
+	await _goto(f[0], f[1], 1.2, 70.0, 0.0, 13.0, false)
+	for _i in 120:
+		await get_tree().physics_frame
+	main.spawn_car_near_player()
+	for _i in 60:
+		await get_tree().physics_frame
+	var car: VehicleBody3D = main.car
+	car.contact_monitor = true
+	car.max_contacts_reported = 8
+	print("[autotest] машина стоит: ", car.global_position, " игрок ", main.player.global_position)
+	main.player.teleport(car.global_position + car.global_basis.x * 1.6)
+	main.player.enter_vehicle(car)
+	await _shot("drive_00_sit")
+	Input.action_press("move_forward")
+	var t := 0.0
+	var k := 0
+	while t < 12.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if t > 4.0 * (k + 1):
+			k += 1
+			print("[autotest] едем t=%.0f с: %.0f км/ч, позиция %s, крен %.1f°" % [t, car.speed_kmh(), str(car.global_position), rad_to_deg(car.global_rotation.z)])
+			var info := []
+			for w in car.get_children():
+				if w is VehicleWheel3D:
+					info.append("%s:%s" % [w.name, "земля" if w.is_in_contact() else "в воздухе"])
+			var sp := car.get_world_3d().direct_space_state
+			for hgt in [0.2, 0.45, 0.8, 1.2]:
+				var fr: Vector3 = car.global_position + car.global_basis.z * 1.9 + Vector3.UP * hgt
+				var rq := PhysicsRayQueryParameters3D.create(fr, fr + car.global_basis.z * 3.0)
+				rq.exclude = [car.get_rid(), main.player.get_rid()]
+				var rh: Dictionary = car.get_world_3d().direct_space_state.intersect_ray(rq)
+				info.append("луч %.1f м: %s" % [hgt, "свободно" if rh.is_empty() else "%.2f м, нормаль %s" % [fr.distance_to(rh.position), str(rh.normal)]])
+			var st := PhysicsServer3D.body_get_direct_state(car.get_rid())
+			for ci in st.get_contact_count():
+				info.append("касание кузова в %s" % str(car.global_transform.affine_inverse() * st.get_contact_collider_position(ci)))
+			print("[autotest]   ", " · ".join(info), " · вперёд ", car.global_basis.z, " газ ", car.engine_force)
+			await _shot("drive_%02d" % k)
+	Input.action_release("move_forward")
+	Input.action_press("move_back")
+	for _i in 180:
+		await get_tree().physics_frame
+	Input.action_release("move_back")
+	print("[autotest] после тормоза: %.0f км/ч" % car.speed_kmh())
+	main.player.exit_vehicle()
+	print("[autotest] вышел: игрок ", main.player.global_position)
+	get_tree().quit(0)
+
 func _run() -> void:
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--drive="):
+			await _drive(a.trim_prefix("--drive="))
+			return
 		if a.begins_with("--shots="):
 			await _only_shots(a.trim_prefix("--shots="))
 			return

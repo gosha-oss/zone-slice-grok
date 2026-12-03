@@ -21,6 +21,7 @@ const FLY_SPEED := 40.0
 var frozen: bool = true        # пока город под ногами не построен
 var fly: bool = false          # тестовый полёт (V)
 var input_enabled: bool = true
+var vehicle: Node3D = null    # машина, в которой сидим
 var _height: float = STAND_HEIGHT
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -30,7 +31,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not input_enabled:
+	if not input_enabled or vehicle != null:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look(-event.relative.x * MOUSE_SENS, -event.relative.y * MOUSE_SENS)
@@ -45,6 +46,11 @@ func _look(yaw: float, pitch: float) -> void:
 	head.rotation.x = clampf(head.rotation.x + pitch, deg_to_rad(-88.0), deg_to_rad(88.0))
 
 func _physics_process(delta: float) -> void:
+	if vehicle != null:
+		# в машине: тело игрока едет вместе с ней (по нему город подгружает квадраты и физику)
+		global_position = vehicle.seat_position()
+		velocity = Vector3.ZERO
+		return
 	if frozen:
 		return
 	if input_enabled:
@@ -109,4 +115,21 @@ func teleport(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 
 func speed_kmh() -> float:
+	if vehicle != null:
+		return vehicle.speed_kmh()
 	return Vector2(velocity.x, velocity.z).length() * 3.6
+
+## Сесть в машину / выйти из неё.
+func enter_vehicle(car: Node3D) -> void:
+	vehicle = car
+	shape.disabled = true
+	camera.current = false
+	car.enter(self)
+
+func exit_vehicle() -> void:
+	var out: Vector3 = vehicle.leave()
+	vehicle = null
+	shape.disabled = false
+	teleport(out)
+	rotation.y = global_rotation.y
+	camera.current = true

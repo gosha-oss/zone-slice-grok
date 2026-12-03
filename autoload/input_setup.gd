@@ -11,6 +11,10 @@ func _ready() -> void:
 	_key("debug_hud", KEY_F3); _key("debug_fly", KEY_V)
 	_key("debug_hour", KEY_T)
 	_key("debug_time_slower", KEY_BRACKETLEFT); _key("debug_time_faster", KEY_BRACKETRIGHT)
+	# машина: W/S газ и тормоз-задний ход, A/D руль, пробел — ручник, E — сесть/выйти
+	_key("car_view", KEY_C); _key("car_flip", KEY_R); _key("car_look_back", KEY_Q); _key("car_here", KEY_F8)
+	_axis("car_gas", JOY_AXIS_TRIGGER_RIGHT, 1.0); _axis("car_brake", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_pad("car_view", JOY_BUTTON_Y)
 	# Геймпад: левый стик — ходьба, правый — обзор (в player.gd)
 	_axis("move_forward", JOY_AXIS_LEFT_Y, -1.0); _axis("move_back", JOY_AXIS_LEFT_Y, 1.0)
 	_axis("move_left", JOY_AXIS_LEFT_X, -1.0); _axis("move_right", JOY_AXIS_LEFT_X, 1.0)

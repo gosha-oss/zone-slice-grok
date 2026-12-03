@@ -6,6 +6,10 @@ extends Node3D
 @onready var hud: Control = $UI/HUD
 @onready var map: Control = $UI/Map
 
+const CarScript := preload("res://vehicles/car.gd")
+var car: VehicleBody3D = null
+var _near_car_hint := false
+
 const QUALITY := {"low": 800.0, "mid": 1400.0, "ultra": 2200.0}
 
 func _ready() -> void:
@@ -29,6 +33,66 @@ func _on_city_ready() -> void:
 	player.frozen = false
 	hud.show_message("")
 	hud.show_hint()
+	# машина рядом с героем (ждём, пока у ближних квадратов появится физика)
+	for i in 90:
+		await get_tree().physics_frame
+	spawn_car_near_player()
+
+## Поставить машину на свободное место у героя: земля под колёсами, не на крыше и не в стене.
+func spawn_car_near_player() -> void:
+	if car == null:
+		car = CarScript.new()
+		car.name = "Car"
+		add_child(car)
+	var space := get_world_3d().direct_space_state
+	var base := player.global_position
+	var yaw := player.global_rotation.y
+	var box := BoxShape3D.new(); box.size = Vector3(2.0, 1.4, 4.6)
+	for r: float in [6.0, 9.0, 12.0, 16.0, 22.0, 30.0, 40.0]:
+		for k in 16:
+			var a: float = yaw + k * TAU / 16.0
+			var p: Vector3 = base + Vector3(-sin(a), 0.0, -cos(a)) * float(r)
+			var ground: float = CityData.height_at(p.x, p.z)
+			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, ground + 40.0, p.z), Vector3(p.x, ground - 5.0, p.z))
+			q.exclude = [car.get_rid(), player.get_rid()]
+			var hit: Dictionary = space.intersect_ray(q)
+			if hit.is_empty() or absf(hit.position.y - ground) > 0.8 or hit.normal.y < 0.94:
+				continue
+			var sq := PhysicsShapeQueryParameters3D.new()
+			sq.shape = box
+			sq.transform = Transform3D(Basis(Vector3.UP, a), hit.position + Vector3.UP * 1.0)
+			sq.exclude = [car.get_rid(), player.get_rid()]
+			if not space.intersect_shape(sq, 1).is_empty():
+				continue
+			# нос машины — туда, где впереди дольше всего свободно (обычно вдоль проезда)
+			var best_yaw := yaw
+			var best_free := -1.0
+			for j in 8:
+				var cy: float = a + j * TAU / 8.0
+				var dir := Vector3(sin(cy), 0.0, cos(cy))
+				var from: Vector3 = hit.position + Vector3.UP * 0.8
+				var rq := PhysicsRayQueryParameters3D.create(from, from + dir * 25.0)
+				rq.exclude = [car.get_rid(), player.get_rid()]
+				var rh: Dictionary = space.intersect_ray(rq)
+				var free: float = 25.0 if rh.is_empty() else from.distance_to(rh.position)
+				if free > best_free + 0.5:
+					best_free = free
+					best_yaw = cy
+			car.global_transform = Transform3D(Basis(Vector3.UP, best_yaw), hit.position + Vector3.UP * 0.6)
+			car.linear_velocity = Vector3.ZERO
+			car.angular_velocity = Vector3.ZERO
+			hud.flash("Машина рядом — подойди и нажми E")
+			return
+	car.global_transform = Transform3D(Basis(Vector3.UP, yaw), base + Vector3(0, 2.0, 0) - player.global_basis.z * 6.0)
+	hud.flash("Машина рядом — подойди и нажми E")
+
+func _process(_delta: float) -> void:
+	if car == null or player.vehicle != null:
+		return
+	var near := player.global_position.distance_to(car.global_position) < 3.6
+	if near and not _near_car_hint:
+		hud.flash("E — сесть за руль")
+	_near_car_hint = near
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("map"):
@@ -38,6 +102,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			map.toggle()
 		else:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("interact") and car != null:
+		if player.vehicle != null:
+			player.exit_vehicle()
+			hud.flash("")
+		elif player.global_position.distance_to(car.global_position) < 3.6:
+			player.enter_vehicle(car)
+			hud.show_text("W/S — газ, тормоз и задний ход · A/D — руль · Пробел — ручник · C — вид из салона · Q — назад · R — поставить на колёса · E — выйти", 12.0)
+	elif event.is_action_pressed("car_here"):
+		if player.vehicle == null:
+			spawn_car_near_player()
 	elif event.is_action_pressed("debug_hour"):
 		GameClock.advance(60.0)
 	elif event.is_action_pressed("debug_time_faster"):
