@@ -79,6 +79,21 @@ func _drive(spec: String) -> void:
 	main.player.teleport(car.global_position + car.global_basis.x * 1.6)
 	main.player.enter_vehicle(car)
 	await _shot("drive_00_sit")
+	# сбоку (колёса в арках) и из салона
+	car._cam_yaw = PI / 2.0
+	car._cam_pitch = -0.05
+	car._cam_idle = -1000.0
+	for _i in 6:
+		await get_tree().process_frame
+	await _shot("drive_00_side")
+	car.view = 1
+	car._apply_view()
+	await _shot("drive_00_seat")
+	car.view = 0
+	car._apply_view()
+	car._cam_yaw = 0.0
+	car._cam_pitch = -0.12
+	car._cam_idle = 0.0
 	Input.action_press("move_forward")
 	var t := 0.0
 	var k := 0

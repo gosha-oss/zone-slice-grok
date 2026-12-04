@@ -1,33 +1,77 @@
 extends VehicleBody3D
-## Легковая машина с физикой. Размеры, вес и мотор — как у ВАЗ-2107 («семёрка»):
-## длина 4.13 м, ширина 1.62 м, база 2.42 м, масса 1050 кг, мотор 1.5 л, 71 л.с., задний привод.
-## Внешний вид: res://vehicles/vaz2107/vaz2107.glb (узлы body, wheel_fl, wheel_fr, wheel_rl, wheel_rr).
-## Если файла нет — простой временный кузов.
+## Легковая машина с физикой. Два набора размеров:
+## — «Мерседес SLK 55» (тестовая модель, лежит только на ПК в vehicles/slk55/slk55.glb, в GitHub не попадает):
+##   длина 4.13 м, база 2.43 м, колея 1.54 м, масса 1610 кг, мотор 5.5 л, 421 л.с., задний привод;
+## — ВАЗ-2107 («семёрка»): длина 4.13 м, база 2.42 м, масса 1050 кг, 71 л.с., задний привод.
+## Если файла Мерседеса нет — берётся «семёрка» (её модель res://vehicles/vaz2107/vaz2107.glb, а без неё — простой кузов).
+## В модели нужны узлы body, wheel_fl, wheel_fr, wheel_rl, wheel_rr; низ шин на высоте 0, перёд машины — +Z.
 
-const MODEL_PATH := "res://vehicles/vaz2107/vaz2107.glb"
+const MODEL_SLK := "res://vehicles/slk55/slk55.glb"
+const MODEL_VAZ := "res://vehicles/vaz2107/vaz2107.glb"
 
-# --- размеры (м) ---
-const WHEELBASE := 2.42
-const TRACK_F := 1.365
-const TRACK_R := 1.321
-const WHEEL_R := 0.29          # шина 175/70 R13
-const RIDE := 0.45             # высота крепления подвески над землёй
-
-# --- мотор и трансмиссия ---
-const POWER_W := 50000.0       # 71 л.с.
-const MAX_DRIVE_FORCE := 3000.0  # предел силы на задних колёсах (сцепление шин), Н
-const REVERSE_FORCE := 2200.0
-const REVERSE_MAX_KMH := 25.0
-const BRAKE := 32.0            # тормоз на колесо (импульс за шаг физики)
-const HANDBRAKE := 60.0        # ручник, только задние колёса
-const ROLL_RES := 160.0        # сопротивление качению, Н
-const DRAG_K := 0.52           # 0.5 * плотность воздуха * Cx 0.46 * площадь 1.9 м²
+# --- подвеска (одинаковая) ---
+const REST := 0.20             # длина пружины без нагрузки, м
+const TRAVEL := 0.18
+const STIFF := 45.0
+const SAG := 0.085             # насколько машина проседает под своим весом (замерено в тесте)
 
 # --- руль ---
 const STEER_LOW := 0.58        # рад на месте
 const STEER_HIGH := 0.10       # рад на 120 км/ч
 const STEER_SPEED := 2.4       # рад/с
-const GRIP := 4.8              # сцепление шин с асфальтом
+const REVERSE_MAX_KMH := 25.0
+
+# --- набор размеров (заполняется в _pick_profile) ---
+var model_path := ""
+var wheel_center := {}         # центр колеса в покое: имя -> Vector3 (низ шин на высоте 0)
+var wheel_r := {}              # радиус колеса
+var mass_kg := 1050.0
+var power_w := 50000.0         # мощность мотора, Вт
+var max_drive := 3000.0        # предел силы на задних колёсах (сцепление шин), Н
+var reverse_force := 2200.0
+var brake_imp := 32.0          # тормоз на колесо (импульс за шаг физики)
+var handbrake_imp := 60.0      # ручник, только задние колёса
+var roll_res := 160.0          # сопротивление качению, Н
+var drag_k := 0.52             # 0.5 * плотность воздуха * Cx * площадь
+var top_kmh := 160.0           # ограничитель скорости
+var grip := 4.8                # сцепление шин с асфальтом
+var com := Vector3(0, 0.30, -0.05)
+var eye := Vector3(0.36, 1.12, -0.25)   # глаза водителя (слева, если смотреть вперёд)
+var hull_w := 0.78             # полуширина низа кузова
+var hull_y := [0.36, 0.58, 0.93]        # днище, низ бампера, верх крыльев
+var hull_z := [1.25, 2.05]              # где кончается ровное днище, где бампер
+var cab_size := Vector3(1.40, 0.52, 2.05)
+var cab_pos := Vector3(0, 1.17, -0.15)
+
+func _pick_profile() -> void:
+	if ResourceLoader.exists(MODEL_SLK):
+		model_path = MODEL_SLK
+		wheel_center = {"wheel_fl": Vector3(0.769, 0.321, 1.213), "wheel_fr": Vector3(-0.769, 0.321, 1.213),
+			"wheel_rl": Vector3(0.772, 0.316, -1.213), "wheel_rr": Vector3(-0.772, 0.316, -1.213)}
+		wheel_r = {"wheel_fl": 0.321, "wheel_fr": 0.321, "wheel_rl": 0.316, "wheel_rr": 0.316}
+		mass_kg = 1610.0
+		power_w = 310000.0          # 421 л.с.
+		max_drive = 7500.0
+		reverse_force = 3400.0
+		brake_imp = 52.0
+		handbrake_imp = 90.0
+		roll_res = 220.0
+		drag_k = 0.38               # Cx 0.32, площадь 1.95 м²
+		top_kmh = 250.0             # заводской ограничитель
+		grip = 5.4
+		com = Vector3(0, 0.28, 0.05)
+		eye = Vector3(0.34, 1.06, -0.30)
+		hull_w = 0.86
+		hull_y = [0.30, 0.45, 0.85]
+		hull_z = [1.20, 2.02]
+		cab_size = Vector3(1.30, 0.40, 1.70)
+		cab_pos = Vector3(0, 1.05, -0.40)
+		return
+	model_path = MODEL_VAZ
+	var wb := 2.42
+	wheel_center = {"wheel_fl": Vector3(1.365 / 2, 0.29, wb / 2), "wheel_fr": Vector3(-1.365 / 2, 0.29, wb / 2),
+		"wheel_rl": Vector3(1.321 / 2, 0.29, -wb / 2), "wheel_rr": Vector3(-1.321 / 2, 0.29, -wb / 2)}
+	wheel_r = {"wheel_fl": 0.29, "wheel_fr": 0.29, "wheel_rl": 0.29, "wheel_rr": 0.29}   # шина 175/70 R13
 
 var driver: Node = null        # кто за рулём (игрок)
 var view := 0                  # 0 — сзади, 1 — из салона
@@ -41,9 +85,10 @@ var _cam_idle := 0.0
 var _look_back := false
 
 func _ready() -> void:
-	mass = 1050.0
+	_pick_profile()
+	mass = mass_kg
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 0.30, -0.05)
+	center_of_mass = com
 	can_sleep = false
 	# своё сопротивление воздуха и качению ниже — стандартное «вязкое» торможение движка выключаем
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -63,47 +108,44 @@ func _build_body_shape() -> void:
 	var low := CollisionShape3D.new()
 	var hull := ConvexPolygonShape3D.new()
 	var pts := PackedVector3Array()
-	for sx in [-0.78, 0.78]:
+	for sx in [-hull_w, hull_w]:
 		for sz in [-1.0, 1.0]:
-			pts.append(Vector3(sx, 0.36, sz * 1.25))     # днище между колёсами
-			pts.append(Vector3(sx, 0.58, sz * 2.05))     # низ бампера
-			pts.append(Vector3(sx, 0.93, sz * 2.06))     # верх крыльев
-			pts.append(Vector3(sx, 0.93, sz * 1.25))
+			pts.append(Vector3(sx, hull_y[0], sz * hull_z[0]))           # днище между колёсами
+			pts.append(Vector3(sx, hull_y[1], sz * hull_z[1]))           # низ бампера
+			pts.append(Vector3(sx, hull_y[2], sz * (hull_z[1] + 0.01)))  # верх крыльев
+			pts.append(Vector3(sx, hull_y[2], sz * hull_z[0]))
 	hull.points = pts
 	low.shape = hull
 	add_child(low)
 	var cab := CollisionShape3D.new()
-	var b2 := BoxShape3D.new(); b2.size = Vector3(1.40, 0.52, 2.05)
-	cab.shape = b2; cab.position = Vector3(0, 1.17, -0.15)
+	var b2 := BoxShape3D.new(); b2.size = cab_size
+	cab.shape = b2; cab.position = cab_pos
 	add_child(cab)
 
 func _build_wheels() -> void:
-	# +Z — перёд машины
-	var spots := {
-		"wheel_fl": Vector3(TRACK_F / 2, RIDE, WHEELBASE / 2), "wheel_fr": Vector3(-TRACK_F / 2, RIDE, WHEELBASE / 2),
-		"wheel_rl": Vector3(TRACK_R / 2, RIDE, -WHEELBASE / 2), "wheel_rr": Vector3(-TRACK_R / 2, RIDE, -WHEELBASE / 2)}
-	for n in spots:
+	# +Z — перёд машины; крепление пружины выше центра колеса на (длина пружины − просадка)
+	for n in ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]:
 		var w := VehicleWheel3D.new()
 		w.name = n
-		w.position = spots[n]
+		w.position = wheel_center[n] + Vector3.UP * (REST - SAG)
 		var front: bool = n.begins_with("wheel_f")
 		w.use_as_steering = front
 		w.use_as_traction = not front           # задний привод
-		w.wheel_radius = WHEEL_R
-		w.wheel_rest_length = 0.20
-		w.suspension_travel = 0.18
-		w.suspension_stiffness = 45.0
-		w.suspension_max_force = 12000.0
+		w.wheel_radius = wheel_r[n]
+		w.wheel_rest_length = REST
+		w.suspension_travel = TRAVEL
+		w.suspension_stiffness = STIFF
+		w.suspension_max_force = 12000.0 * mass_kg / 1050.0
 		w.damping_compression = 2.6
 		w.damping_relaxation = 3.4
-		w.wheel_friction_slip = GRIP
+		w.wheel_friction_slip = grip
 		w.wheel_roll_influence = 0.06
 		add_child(w)
 		_wheels.append(w)
 
 func _build_visual() -> void:
-	if ResourceLoader.exists(MODEL_PATH):
-		var scn: PackedScene = load(MODEL_PATH)
+	if ResourceLoader.exists(model_path):
+		var scn: PackedScene = load(model_path)
 		var inst := scn.instantiate()
 		add_child(inst)
 		# колёса модели переносим в узлы колёс физики, чтобы крутились и поворачивались
@@ -127,7 +169,7 @@ func _build_visual() -> void:
 	_box(Vector3(1.64, 0.12, 0.10), Vector3(0, 0.50, -2.08), dark)
 	for w in _wheels:
 		var mi := MeshInstance3D.new()
-		var cyl := CylinderMesh.new(); cyl.top_radius = WHEEL_R; cyl.bottom_radius = WHEEL_R; cyl.height = 0.18
+		var cyl := CylinderMesh.new(); cyl.top_radius = wheel_r[w.name]; cyl.bottom_radius = wheel_r[w.name]; cyl.height = 0.18
 		cyl.material = dark
 		mi.mesh = cyl
 		mi.rotation = Vector3(0, 0, PI / 2)
@@ -146,7 +188,7 @@ func _build_cameras() -> void:
 	add_child(_cam_chase)
 	_cam_seat = Camera3D.new()
 	_cam_seat.fov = 74.0; _cam_seat.near = 0.05; _cam_seat.far = 12000.0
-	_cam_seat.position = Vector3(0.36, 1.12, -0.25)   # место водителя слева (если смотреть вперёд)
+	_cam_seat.position = eye   # место водителя слева (если смотреть вперёд)
 	_cam_seat.rotation = Vector3(-0.05, PI, 0)
 	add_child(_cam_seat)
 
@@ -160,7 +202,7 @@ func enter(who: Node) -> void:
 func leave() -> Vector3:
 	driver = null
 	engine_force = 0.0
-	brake = BRAKE * 0.5
+	brake = brake_imp * 0.5
 	_cam_chase.current = false
 	_cam_seat.current = false
 	# выйти слева от водительской двери
@@ -168,7 +210,7 @@ func leave() -> Vector3:
 	return global_position + side * 1.6 + Vector3.UP * 0.4
 
 func seat_position() -> Vector3:
-	return global_transform * Vector3(0.36, 0.5, -0.25)
+	return global_transform * Vector3(eye.x, 0.5, eye.z)
 
 func speed_kmh() -> float:
 	return linear_velocity.length() * 3.6
@@ -220,29 +262,29 @@ func _physics_process(delta: float) -> void:
 	var brk := 0.0
 	if gas > 0.0:
 		if v < -1.0:
-			brk = BRAKE * gas                     # ехали назад — сначала тормоз
-		else:
-			force = minf(POWER_W / maxf(absf(v), 4.0), MAX_DRIVE_FORCE) * gas
+			brk = brake_imp * gas                 # ехали назад — сначала тормоз
+		elif v * 3.6 < top_kmh:
+			force = minf(power_w / maxf(absf(v), 4.0), max_drive) * gas
 	elif stop > 0.0:
 		if v > 1.0:
-			brk = BRAKE * stop
+			brk = brake_imp * stop
 		elif v * 3.6 > -REVERSE_MAX_KMH:
-			force = -REVERSE_FORCE * stop
+			force = -reverse_force * stop
 	elif driver == null:
-		brk = BRAKE * 0.5
+		brk = brake_imp * 0.5
 	# сопротивление воздуха и качению — против движения
 	if speed > 0.3:
-		var res := (DRAG_K * speed * speed + ROLL_RES)
+		var res := (drag_k * speed * speed + roll_res)
 		apply_central_force(-linear_velocity.normalized() * res)
 	engine_force = force / 2.0                   # сила на каждое из двух задних колёс
 	for w in _wheels:
 		w.brake = brk
 		if hand and not w.use_as_steering:
-			w.brake = HANDBRAKE
+			w.brake = handbrake_imp
 	# ручник: задним колёсам меньше сцепления — машину можно развернуть
 	for w in _wheels:
 		if not w.use_as_steering:
-			w.wheel_friction_slip = GRIP * 0.35 if hand else GRIP
+			w.wheel_friction_slip = grip * 0.35 if hand else grip
 
 func _process(delta: float) -> void:
 	if driver == null or view != 0:

@@ -15,7 +15,7 @@ func _initialize() -> void:
 			InputMap.add_action(a)
 	var ground := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
-	var b := BoxShape3D.new(); b.size = Vector3(4000, 2, 4000)
+	var b := BoxShape3D.new(); b.size = Vector3(12000, 2, 12000)
 	cs.shape = b; cs.position = Vector3(0, -1, 0)
 	ground.add_child(cs)
 	root.add_child(ground)
@@ -40,8 +40,8 @@ func _physics_process(delta: float) -> bool:
 				print("  t=%.0f v=%.0f км/ч ef=%.0f slip_rl=%.2f contact=%s" % [t, v, car.engine_force, car.get_node("wheel_rl").get_skidinfo(), str(car.get_node("wheel_rl").is_in_contact())])
 			if v >= 100.0 and not marks.has("100"):
 				marks["100"] = t; print("0–100 км/ч: %.1f с" % t)
-			if t > 45.0:
-				print("через 45 с: %.0f км/ч (вперёд по +Z: %s), пройдено %.0f м" % [v, str(car.global_position.z > 0), car.global_position.z])
+			if t > 30.0:
+				print("через 30 с: %.0f км/ч (вперёд по +Z: %s), пройдено %.0f м" % [v, str(car.global_position.z > 0), car.global_position.z])
 				Input.action_release("move_forward"); Input.action_press("move_back"); phase = "brake"; t = 0.0
 				marks["v0"] = v; marks["p0"] = car.global_position
 		"brake":

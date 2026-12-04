@@ -8,3 +8,6 @@ export/
 __pycache__/
 *.tmp
 city/local_extra.json
+
+# тестовая модель машины (чужая, лицензия не проверена) — только на ПК
+vehicles/slk55/
