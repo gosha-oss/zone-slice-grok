@@ -76,7 +76,7 @@ add("B01", "brick_red", "Кирпич красный", "tile", "1:1", 1,
     "a red-orange ceramic brick wall in running bond, about 13 courses high and 4 bricks across, grey cement mortar joints, slightly varied tones between bricks, soot and light dirt, a few chipped bricks, faint efflorescence.",
     [("Богданівський", "P0602"), ("Зелений", "P0885")], "хрущёвки, школы, частные дома (269 домов с кирпичом)", "оранжево-красный, серые швы", pre=FRONT)
 add("B02", "brick_silicate", "Кирпич силикатный белый", "tile", "1:1", 1,
-    "an old wall of grey-white silicate sand-lime brick on a Soviet-era Ukrainian apartment block. Regular running bond with about 13 horizontal courses of brick and 4 bricks across, slightly varying grey-white tone from brick to brick, dark grey cement mortar joints, a few chipped corners, light dirt, faint rain streaks and small stains, slightly darker and dirtier toward the bottom. No windows, no doors, no pipes, no cables.",
+    "an old wall of grey-white silicate sand-lime brick on a Soviet-era Ukrainian apartment block. Regular running bond with about 13 horizontal courses of brick and 4 bricks across, slightly varying grey-white tone from brick to brick, dark grey cement mortar joints, a few chipped corners, light dirt and small faint stains spread evenly over the whole wall, the same tone and dirtiness at the top and at the bottom. No windows, no doors, no pipes, no cables.",
     [("Хімселище", "P0758"), ("Черкаський", "P0088"), ("Припортовий", "P0782")],
     "5- и 9-этажки, гаражи, заборы (153 дома)", "серо-белый, тёмные швы, грязь снизу", pre=FRONT)
 add("B03", "brick_yellow", "Кирпич жёлтый/песочный", "tile", "1:1", 1,
@@ -101,7 +101,7 @@ add("B09", "stucco_smooth_grey", "Штукатурка гладкая серая
     "a smooth neutral light grey plaster wall with faint trowel marks, a few hairline cracks and small chips showing a darker layer, light stains.",
     [("Соборний", "P0307"), ("Соснівський", "P0355")], "частные дома, старый центр", "нейтрально-серая, потом красится паспортом", tint="grey", pre=FRONT)
 add("B10", "profsheet_wall", "Профнастил стеновой", "tile", "1:1", 2,
-    "a wall clad in vertical trapezoid-profile corrugated metal sheeting painted neutral light grey, slightly dented, faint scuffs and dirt at the bottom, screws in rows.",
+    "a wall clad in vertical trapezoid-profile corrugated metal sheeting painted neutral light grey, slightly dented, faint scuffs spread evenly over the whole sheet, no dirt gradient, screws in rows.",
     [("Хімселище", None), ("Соборний", None)], "склады, павильоны, гаражи", "серый, вертикальные рёбра", tint="grey", pre=FRONT)
 add("B11", "stone_cladding", "Облицовка камнем/керамогранитом", "tile", "1:1", 2,
     "light grey porcelain stoneware or natural stone cladding slabs of 60 by 30 cm with thin joints, clean, subtle veining, a little dust.",
@@ -132,7 +132,7 @@ add("G02", "fence_panel_patterned", "Бетонный забор с узором
     "a single prefabricated reinforced-concrete fence panel of the common Soviet type, 2.5 metres wide and 2 metres tall, with a relief pattern of horizontal ribs and diamond shapes pressed into the surface, weathered dirty grey concrete with rain streaks, a few chips and algae near the bottom. The panel fills the entire frame edge to edge, flat on, no posts, no ground, no sky, no vegetation.",
     [("Привокзальний", "P0909"), ("Митниця", "P0558"), ("вне города", "P0724")], "промзоны, школы, гаражи (9 % кадров, Яблуневий 17 %, Хімселище 15 %)", "рёбра и ромбы, один модуль 2.5×2 м; не шов", pre=FRONT)
 add("G03", "fence_profsheet", "Профнастил забора", "tile", "1:1", 2,
-    "a painted corrugated profile-sheet fence panel with vertical ribs, neutral light grey, scuffs, a few dents, dust at the bottom, screws in rows.",
+    "a painted corrugated profile-sheet fence panel with vertical ribs, neutral light grey, scuffs, a few dents, dust spread evenly, no dirt gradient, screws in rows.",
     [("Хімселище", "P0524"), ("Дахнівський", "P0151"), ("Центральний", "P1783")], "частный сектор (Соборний 8 %)", "вертикальные рёбра", tint="grey", pre=FRONT)
 add("G04", "fence_picket", "Штакетник деревянный", "cutout", "1:1", 2,
     "a straight-on section of wooden picket fence with 8 vertical pointed pickets and two horizontal rails visible in the gaps, old chipped and peeling pale blue paint over grey wood, gaps between the pickets visible, fully inside the frame with margin",
