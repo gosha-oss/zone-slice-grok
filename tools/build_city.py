@@ -1825,6 +1825,9 @@ for v_, x, z in mly:
 print("предметов:", len(props), "из Mapillary:", n_ml)
 if os.environ.get("CITY_DEBUG"):
     json.dump([props, local_props, [[b["type"], b["pts"][0][0], b["pts"][0][1], b["pts"][-1][0], b["pts"][-1][1]] for b in barriers]], open(os.environ["CITY_DEBUG"], "w"))
+    json.dump({"roads": [[r["cls"], r["w"], r.get("surf", 0), int(r.get("bridge", False)), [[round(x, 2), round(z, 2)] for x, z in r["pts"]], r.get("id", 0)] for r in roads],
+               "buildings": [[b_["kind"], round(b_["h"], 1), [[round(x, 2), round(z, 2)] for x, z in b_["pts"]]] for b_ in buildings]},
+              open(os.environ["CITY_DEBUG"] + ".geo.json", "w"))
 
 # ---------- раскладка по квадратам ----------
 def chunk_of(x, z):
