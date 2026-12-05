@@ -3,6 +3,8 @@
 // 3 — карточка (окно, дверь, панель забора: UV2 от 0 до 1), 4 — земля (смесь четырёх слоёв по весам в цвете вершины),
 // 5 — плитка с вырезом (сетка, штакетник), 6 — плитка по своим координатам UV2 (в повторах картинки):
 // панели дома по сетке панелей, кора по кругу ствола; у этого способа альфа цвета вершины — побелка (0 = белое).
+// 7 — асфальт с разбитыми кусками: основа — слой из UV, разбитый асфальт (A02) проступает по альфе цвета вершины
+// с рваным краем; в ямах альфа = 1.
 // Плитка ложится по миру: верх — по осям X/Z, стены — вдоль стены, скаты — вдоль ската.
 
 uniform sampler2DArray alb_arr : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -20,6 +22,7 @@ const int G_GRASS = 9;
 const int G_EARTH = 10;
 const int G_SAND = 5;
 const int G_NEEDLES = 11;
+const int G_BROKEN = 1;       // A02 — асфальт разбитый
 
 varying vec2 v_uv;
 varying flat int v_layer;
@@ -137,8 +140,26 @@ void city_fragment(int L, int mode, vec2 f_uv, vec3 f_t, vec3 f_b, vec2 f_xz, ve
 		} else {
 			c *= col.rgb * 2.0;
 		}
-		if (mode == 1 || mode == 2 || mode == 6) {
+		if (mode == 1 || mode == 2 || mode == 6 || mode == 7) {
 			c *= macro(L, uv) * tone;
+		}
+		if (mode == 7 && col.a > 0.01) {
+			// альфа: 0..0.5 — разбитый кусок (асфальт темнее и грубее, редкие пятна крошки), ближе к 1 — яма (картинка ямы)
+			float wear = clamp(col.a * 2.0, 0.0, 1.0);
+			float pit = smoothstep(0.72, 0.95, col.a);
+			vec2 uvd = f_xz / scales[G_BROKEN];
+			float big = dot(textureLod(alb_arr, vec3(f_xz * 0.05 + vec2(0.21, 0.47), float(G_BROKEN)), 6.0).rgb, vec3(0.3333)) / max(lums[G_BROKEN], 0.02);
+			float blot = wear * smoothstep(1.14, 1.26, big + (hash12(floor(f_xz * 2.0)) - 0.5) * 0.08);
+			float k = max(pit, blot);
+			c *= mix(1.0, 0.86, wear);
+			o.g = mix(o.g, min(1.0, o.g + 0.08), wear);
+			vec3 ad = texture(alb_arr, vec3(uvd, float(G_BROKEN))).rgb * macro(G_BROKEN, uvd);
+			vec3 tnd = unpack_n(texture(nrm_arr, vec3(uvd, float(G_BROKEN))).rg);
+			vec3 od = texture(orm_arr, vec3(uvd, float(G_BROKEN))).rgb;
+			float lb = max(lums[G_BROKEN], 0.02);
+			c = mix(c, ad * (lums[L] / lb) * 0.85 * col.rgb * 2.0, k);
+			tn = normalize(mix(tn, tnd, k));
+			o = mix(o, od, k);
 		}
 		if (mode == 6) {
 			// побелка низа ствола: край рваный по рельефу коры, известь лежит на выступах

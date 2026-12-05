@@ -359,6 +359,7 @@ for w in ways.values():
     if len(p) < 2:
         continue
     bridge = t.get("bridge") not in (None, "no")
+    passage = t.get("tunnel") == "building_passage"
     sf = t.get("surface", "")
     surf = 1 if sf in ("paving_stones", "sett", "cobblestone", "unhewn_cobblestone", "bricks") or (cls == 6 and not sf) else (2 if sf.startswith("concrete") else 0)
     node_s = [0.0]
@@ -367,8 +368,14 @@ for w in ways.values():
     roads.append({"cls": cls, "w": float(width), "bridge": bridge, "pts": resample(p, STEP if cls != 5 else 4.0),
                   "name": t.get("name", ""), "ref": t.get("highway", t.get("railway")), "id": w["id"], "surf": surf,
                   "nids": [n for n in w["nodes"] if n in nodes], "node_s": node_s, "lanes_tag": num_i(t.get("lanes")),
-                  "oneway": t.get("oneway") in ("yes", "1", "true") or t.get("junction") == "roundabout"})
-print("дорог:", len(roads))
+                  "oneway": t.get("oneway") in ("yes", "1", "true") or t.get("junction") == "roundabout", "passage": passage})
+# бульвар Шевченка — центральная улица, покрытие «как новое» (решение 05.12): surf 4
+n_shev = 0
+for r in roads:
+    if r["cls"] <= 2 and r["surf"] == 0 and "шевченка" in r["name"].lower() and "бульвар" in r["name"].lower():
+        r["surf"] = 4
+        n_shev += 1
+print("дорог:", len(roads), "из них бульвар Шевченка (новый асфальт):", n_shev)
 
 # высоты дорог
 for r in roads:
@@ -691,18 +698,143 @@ def add_building(p, t, w=None, oid=None):
             if st["lv"] >= 4 and kind in (0, 1): kind = 2
     xs = [q[0] for q in p]; zs = [q[1] for q in p]
     ys = sample_tri(Hf, xs, zs)
-    buildings.append({"kind": kind, "h": h, "pts": p, "base": float(np.mean(ys)), "lo": float(np.min(ys)),
+    seed_ = ((int(round(sum(xs) / len(xs) * 10)) * 73856093) ^ (int(round(sum(zs) / len(zs) * 10)) * 19349663)) & 0xFFFF
+    buildings.append({"kind": kind, "h": h, "pts": p, "base": float(np.mean(ys)), "lo": float(np.min(ys)), "seed": seed_,
                       "cx": sum(xs) / len(xs), "cz": sum(zs) / len(zs), "tags": t, "st": st,
                       "ent": [(nodes[n][0], nodes[n][1], entrance_nodes[n]) for n in w["nodes"] if n in entrance_nodes] if w else []})
 for w in area_ways:
     if "building" in w["tags"] and w["tags"]["building"] != "no":
         add_building(way_pts(w), w["tags"], w)
+# ---------- форма домов: дворы, части (building:part), арки (решение 05.12: «дома как в жизни») ----------
+from shapely.geometry import Polygon as _Poly, LineString as _LS, Point as _BPt
+from shapely.ops import split as _split, unary_union as _bunion
+from shapely.strtree import STRtree as _STR
+
+def _simple_pieces(P):
+    """многоугольник с дырами → простые куски без дыр (разрез через центр дыры)"""
+    out = []; stack = [P]
+    while stack:
+        q = stack.pop()
+        if q.is_empty:
+            continue
+        if q.geom_type in ("MultiPolygon", "GeometryCollection"):
+            stack.extend(g for g in q.geoms if g.geom_type in ("Polygon", "MultiPolygon")); continue
+        if q.geom_type != "Polygon" or q.area < 2.0:
+            continue
+        if not q.interiors:
+            out.append(q); continue
+        hx = _Poly(q.interiors[0]).centroid.x
+        minx, miny, maxx, maxy = q.bounds
+        try:
+            stack.extend(_split(q, _LS([(hx, miny - 1), (hx, maxy + 1)])).geoms)
+        except Exception:
+            out.append(_Poly(q.exterior))
+    return out
+
+def _ring(P):
+    return [(float(x), float(z)) for x, z in list(P.exterior.coords)[:-1]]
+
+n_court = 0
 for r in rels:
     t = r.get("tags", {})
     if "building" in t and t.get("type") == "multipolygon":
-        outer, _ = rel_rings(r)
+        outer, inner = rel_rings(r)
+        holes = [_Poly(h) for h in inner if len(h) >= 4]
         for ring in outer:
-            add_building(ring, t, None, r["id"])
+            if len(ring) < 4:
+                continue
+            P_ = _Poly(ring)
+            hs = [h for h in holes if P_.contains(h.representative_point())]
+            if not hs:
+                add_building(ring, t, None, r["id"]); continue
+            Q_ = _Poly(ring, [list(h.exterior.coords) for h in hs]).buffer(0)
+            n_court += 1
+            for k_, piece in enumerate(_simple_pieces(Q_)):
+                n0_ = len(buildings)
+                add_building(_ring(piece), t, None, r["id"])
+                if k_ > 0 and len(buildings) > n0_:
+                    buildings[-1]["dup"] = True
+print("домов с внутренним двором:", n_court)
+
+def _rebuild(b, P, min_h=0.0, h=None, dup=True):
+    """кусок дома с той же раскраской и паспортом; min_h > 0 — кусок висит (над аркой, консоль)"""
+    pts = clean_ring(_ring(P))
+    if len(pts) < 3 or P.area < 2.0:
+        return None
+    if poly_area2(pts) < 0:
+        pts = pts[::-1]
+    xs = [q[0] for q in pts]; zs = [q[1] for q in pts]
+    ys = sample_tri(Hf, xs, zs)
+    nb = dict(b)
+    nb.update({"pts": pts, "cx": sum(xs) / len(xs), "cz": sum(zs) / len(zs), "lo": float(np.min(ys)),
+               "base": float(np.mean(ys)) + min_h, "h": (b["h"] if h is None else h), "ent": [], "dup": dup or b.get("dup", False)})
+    if min_h > 0:
+        nb["min_h"] = min_h
+        nb["h"] = max(1.0, nb["h"] - min_h)
+    return nb
+
+# части домов (building:part): у каждой своя высота и низ — башня на стилобате, колокольня, консоли
+parts = []
+def _part(ring, t):
+    if len(ring) < 4:
+        return
+    P_ = _Poly(ring)
+    if not P_.is_valid:
+        P_ = P_.buffer(0)
+    if P_.area < 4.0:
+        return
+    hh = num(t.get("height")) if "height" in t else None
+    lv = num(t.get("building:levels")) if "building:levels" in t else None
+    top = hh if hh and 1.5 < hh < 200 else (lv * 3.0 + 0.8 if lv and 0 < lv < 60 else None)
+    mh = num(t.get("min_height")) if "min_height" in t else None
+    ml = num(t.get("building:min_level")) if "building:min_level" in t else None
+    low = mh if mh and 0 < mh < 150 else (ml * 3.0 + 0.8 if ml and 0 < ml < 50 else 0.0)
+    parts.append((P_, top, low, t))
+for w in area_ways:
+    t = w["tags"]
+    if t.get("building:part", "no") != "no" and "building" not in t:
+        _part(way_pts(w), t)
+for r in rels:
+    t = r.get("tags", {})
+    if t.get("building:part", "no") != "no" and t.get("type") == "multipolygon" and "building" not in t:
+        for ring in rel_rings(r)[0]:
+            _part(ring, t)
+n_parted = 0
+if parts:
+    ptree = _STR([q[0] for q in parts])
+    new_b = []
+    for b in buildings:
+        B_ = _Poly(b["pts"])
+        if not B_.is_valid:
+            B_ = B_.buffer(0)
+        mine = []
+        for j in ptree.query(B_):
+            Pp = parts[j][0]
+            if Pp.intersection(B_).area > 0.6 * Pp.area:
+                mine.append(parts[j])
+        if not mine or sum(q[0].intersection(B_).area for q in mine) < 0.3 * B_.area:
+            new_b.append(b); continue
+        n_parted += 1
+        first = True
+        for Pp, top, low, t in mine:
+            Pc = Pp.intersection(B_)
+            for g in (Pc.geoms if hasattr(Pc, "geoms") else [Pc]):
+                if g.geom_type != "Polygon":
+                    continue
+                for piece in _simple_pieces(g):
+                    nb = _rebuild(b, piece, min_h=low, h=(top if top else b["h"]), dup=not first)
+                    if nb:
+                        new_b.append(nb); first = False
+        rest = B_.difference(_bunion([q[0] for q in mine]))
+        low_top = min([q[1] for q in mine if q[1]] or [b["h"]])
+        for g in (rest.geoms if hasattr(rest, "geoms") else [rest]):
+            if g.geom_type == "Polygon" and g.area > 20.0:
+                for piece in _simple_pieces(g):
+                    nb = _rebuild(b, piece, h=min(b["h"], low_top))
+                    if nb:
+                        new_b.append(nb)
+    buildings = new_b
+print("частей домов:", len(parts), "домов собрано из частей:", n_parted)
 print("домов:", len(buildings), "с паспортом:", pp_used)
 
 # ---------- заборы ----------
@@ -716,6 +848,131 @@ for w in ways.values():
         if len(ids) >= 2:
             raw_barriers.append((t, ids))
 print("заборов на карте:", len(raw_barriers))
+
+# ---------- дороги и дома: арки, проезды внутри домов, проезды вплотную к стенам ----------
+# Дорога — главный источник (решение 05.12): дорогу не сужаем. Проезд насквозь через дом — это арка: дом режется,
+# над проездом остаётся висящий кусок. Проезд, который кончается внутри дома (стоянка внутри, спуск в подвал), — убирается
+# в пределах дома. Проезд вплотную к стене — сдвигается от стены на нужное расстояние (ширина та же).
+btree = _STR([_Poly(b["pts"]) if _Poly(b["pts"]).is_valid else _Poly(b["pts"]).buffer(0) for b in buildings])
+bpolys = btree.geometries
+ARCH_H = 4.2
+n_arch = 0; n_cut = 0; n_shift = 0
+cut_b = {}
+new_roads = []
+for r in roads:
+    if r["cls"] not in (2, 3) or r["bridge"] or len(r["pts"]) < 2:
+        new_roads.append(r); continue
+    ls = _LS(r["pts"])
+    hits = [j for j in btree.query(ls) if bpolys[j].intersects(ls) and bpolys[j].intersection(ls).length > 0.5]
+    if hits:
+        inside = np.array([any(bpolys[j].contains(_BPt(p)) for j in hits) for p in r["pts"]])
+        through = (not inside[0]) and (not inside[-1])
+        if through or r.get("passage"):
+            # арка: каждый дом, который пересекает проезд, режется коридором
+            cor = ls.buffer(r["w"] / 2 + 0.4, cap_style=2)
+            for j in hits:
+                cut_b.setdefault(j, []).append(cor)
+        elif inside.any():
+            # проезд упирается в дом: оставляем только куски снаружи
+            k = 0; n_pts = len(r["pts"])
+            while k < n_pts:
+                if inside[k]:
+                    k += 1; continue
+                k1 = k
+                while k1 < n_pts and not inside[k1]:
+                    k1 += 1
+                if k1 - k >= 2:
+                    rr = dict(r)
+                    for key_ in ("pts", "hr", "y"):
+                        if key_ in r:
+                            rr[key_] = r[key_][k:k1]
+                    rr["nids"] = [] if (k > 0 or k1 < n_pts) else r["nids"]
+                    rr["node_s"] = [] if (k > 0 or k1 < n_pts) else r["node_s"]
+                    new_roads.append(rr)
+                k = k1
+            n_cut += 1
+            continue
+    # вплотную к стене: сдвигаем ось от стены, ширина та же
+    if r["cls"] == 3:
+        near = [j for j in btree.query(ls.buffer(r["w"] / 2 + 0.3))]
+        if near:
+            pts = list(r["pts"]); moved = False
+            for k_, p_ in enumerate(pts):
+                P0 = _BPt(p_)
+                for j in near:
+                    d = bpolys[j].exterior.distance(P0)
+                    if bpolys[j].contains(P0):
+                        continue
+                    need = r["w"] / 2 + 0.25 - d
+                    if 0 < need < 1.6:
+                        q_ = bpolys[j].exterior.interpolate(bpolys[j].exterior.project(P0))
+                        dx, dz = P0.x - q_.x, P0.y - q_.y
+                        dl = math.hypot(dx, dz) or 1.0
+                        P0 = _BPt(P0.x + dx / dl * need, P0.y + dz / dl * need)
+                        moved = True
+                pts[k_] = (P0.x, P0.y)
+            if moved:
+                r["pts"] = pts; n_shift += 1
+    new_roads.append(r)
+roads = new_roads
+# половины проспекта (две односторонние дороги) не должны накладываться: раздвигаем их, ширина та же
+_ow = [r for r in roads if r["oneway"] and r["cls"] <= 2 and not r["bridge"] and len(r["pts"]) >= 2]
+_owl = [_LS(r["pts"]) for r in _ow]
+_owt = _STR(_owl)
+n_apart = 0
+for i, r in enumerate(_ow):
+    pts = list(r["pts"]); moved = False
+    for k, p_ in enumerate(pts):
+        P0 = _BPt(p_)
+        a_ = pts[max(k - 1, 0)]; b_ = pts[min(k + 1, len(pts) - 1)]
+        tx, tz = b_[0] - a_[0], b_[1] - a_[1]; tl = math.hypot(tx, tz) or 1.0
+        for j in _owt.query(P0.buffer(r["w"] + 2.0)):
+            if j == i:
+                continue
+            o = _ow[j]; L_ = _owl[j]
+            d = L_.distance(_BPt(p_))
+            need = (r["w"] + o["w"]) / 2 + 0.2 - d
+            if need <= 0 or need > r["w"] or d < 0.05:
+                continue
+            s_ = L_.project(_BPt(p_)); q1 = L_.interpolate(max(0.0, s_ - 2.0)); q2 = L_.interpolate(min(L_.length, s_ + 2.0))
+            ox_, oz_ = q2.x - q1.x, q2.y - q1.y; ol = math.hypot(ox_, oz_) or 1.0
+            if abs((tx * ox_ + tz * oz_) / (tl * ol)) < 0.85:
+                continue
+            q = L_.interpolate(s_)
+            dx, dz = p_[0] - q.x, p_[1] - q.y; dl = math.hypot(dx, dz) or 1.0
+            P0 = _BPt(P0.x + dx / dl * need / 2, P0.y + dz / dl * need / 2)
+            moved = True
+        pts[k] = (P0.x, P0.y)
+    if moved:
+        r["pts"] = pts; n_apart += 1
+print("половин проспектов раздвинуто:", n_apart)
+# режем дома по аркам
+if cut_b:
+    new_b = []
+    for j, b in enumerate(buildings):
+        if j not in cut_b:
+            new_b.append(b); continue
+        B_ = bpolys[j]
+        cor = _bunion(cut_b[j])
+        rest = B_.difference(cor)
+        over = B_.intersection(cor)
+        first = True
+        for g in (rest.geoms if hasattr(rest, "geoms") else [rest]):
+            if g.geom_type == "Polygon":
+                for piece in _simple_pieces(g):
+                    nb = _rebuild(b, piece, dup=not first)
+                    if nb:
+                        new_b.append(nb); first = False
+        if b["h"] > ARCH_H + 2.5:
+            for g in (over.geoms if hasattr(over, "geoms") else [over]):
+                if g.geom_type == "Polygon":
+                    for piece in _simple_pieces(g):
+                        nb = _rebuild(b, piece, min_h=ARCH_H, dup=True)
+                        if nb:
+                            new_b.append(nb)
+        n_arch += 1
+    buildings = new_b
+print("арок (домов разрезано проездом):", n_arch, "проездов обрезано у стен домов:", n_cut, "проездов отодвинуто от стен:", n_shift)
 
 # ---------- детали дорог: разметка, бордюры, тротуары, люки, заплаты ----------
 import random, zlib
@@ -1026,7 +1283,7 @@ for r in car:
             elif roll < 0.34:
                 o = (hw - 0.35) * rng.choice((-1, 1))
                 decals.append((4, x + tz * o, z - tx * o, y + 0.025, yaw, slope, 0.45, 0.75))
-            elif roll < 0.34 + 0.5 * (0.35 + wear):
+            elif roll < 0.34 + 0.5 * (0.35 + wear) and r["surf"] != 4:
                 o = rng.uniform(-(hw - 1.2), hw - 1.2)
                 decals.append((5, x + tz * o, z - tx * o, y + 0.012, yaw, slope, rng.uniform(1.5, 6.0), rng.uniform(0.9, min(2.6, hw))))
         s += rng.uniform(9, 30)
@@ -1563,6 +1820,8 @@ def dir_bit(x, z):
 n_pp_side = 0
 n_ent = n_door = n_pub = n_gar = 0
 for b in buildings:
+    if b.get("min_h"):
+        continue
     P = b["pts"]; k_ = b["kind"]; t = b["tags"]
     seed = hsh(int(b["cx"] * 10), int(b["cz"] * 10))
     if k_ == 2:
@@ -1822,6 +2081,57 @@ for v_, x, z in mly:
         d_ = max(b_[0], r["w"] / 2 + 1.0)
         sx, sz, sy, tx, tz = side_point(r, b_[2], side * d_)
         n_ml += bool(add_prop(local_props, 5, sx, sz, yaw_of(side_f * tx, side_f * tz), var))
+# ---------- предметы на проезжей части: на край тротуара/обочины ----------
+# Решение 05.12: столбы и фонари стоят линиями — их не убираем, а переносим поперёк улицы к краю проезжей части
+# (место вдоль улицы сохраняется, линия без пропусков). Точка с карты или фото бывает неточной на 2–5 м.
+from shapely.geometry import Point as _Pt
+from shapely.ops import unary_union as _union, nearest_points as _nearest
+_cw = []
+for r in car:
+    if r["cls"] <= 3 and not r["bridge"] and len(r["X"]) > 1:
+        _cw.append(LineString(list(zip(r["X"], r["Z"]))).buffer(r["w"] / 2, cap_style=2, join_style=1))
+_cwt = STRtree(_cw)
+# отступ от края проезжей части, м: столбы и фонари — у бордюра, лавки и деревья — дальше
+SNAP_OFF = {1: 0.7, 2: 0.8, 3: 0.5, 4: 0.5, 5: 0.6, 6: 2.0, 7: 1.6, 8: 1.0, 15: 2.0, 16: 0.6, 17: 0.4, 20: 1.8, 25: 1.5, 26: 2.0}
+def _inside(pt):
+    for j in _cwt.query(pt):
+        if _cw[j].contains(pt) and _cw[j].exterior.distance(pt) > 0.05:
+            return True
+    return False
+def snap_props(lst):
+    moved = 0; out = []
+    for q in lst:
+        t_ = q[0]
+        if t_ not in SNAP_OFF:
+            out.append(q); continue
+        pt = _Pt(q[1], q[2])
+        if not _inside(pt):
+            out.append(q); continue
+        x, z = q[1], q[2]
+        for _try in range(3):
+            near = [_cw[j] for j in _cwt.query(_Pt(x, z).buffer(40.0))]
+            if not near:
+                break
+            U_ = _union(near)
+            edge = _nearest(U_.boundary, _Pt(x, z))[0]
+            dx, dz = edge.x - x, edge.y - z
+            dl = math.hypot(dx, dz)
+            if dl < 1e-3:
+                dx, dz, dl = 1.0, 0.0, 1.0
+            nx_, nz_ = edge.x + dx / dl * SNAP_OFF[t_], edge.y + dz / dl * SNAP_OFF[t_]
+            x, z = nx_, nz_
+            if not _inside(_Pt(x, z)):
+                break
+        yaw = q[4]
+        if t_ in (1, 3, 4, 5, 6, 7, 8):
+            yaw = yaw_of(-dx, -dz)          # лицом к дороге (фонарь — вылетом к дороге)
+        y = float(sample_tri(Hf, [x], [z])[0]) + 0.05
+        out.append((t_, x, z, y, yaw) + tuple(q[5:]))
+        moved += 1
+    return out, moved
+props, _m1 = snap_props(props)
+local_props, _m2 = snap_props(local_props)
+print("предметов сдвинуто с проезжей части на край:", _m1, "+ слой Mapillary:", _m2)
 print("предметов:", len(props), "из Mapillary:", n_ml)
 if os.environ.get("CITY_DEBUG"):
     json.dump([props, local_props, [[b["type"], b["pts"][0][0], b["pts"][0][1], b["pts"][-1][0], b["pts"][-1][1]] for b in barriers]], open(os.environ["CITY_DEBUG"], "w"))
@@ -1934,12 +2244,12 @@ for c, d in chunks.items():
     bl = d["b"][:65535]
     out += struct.pack("<H", len(bl))
     for b in bl:
-        out += struct.pack("<BBhH", b["kind"], len(b["pts"]), i16(b["base"] * 100), min(65535, int(round(b["h"] * 10))))
+        out += struct.pack("<BBhHH", b["kind"], len(b["pts"]), i16(b["base"] * 100), min(65535, int(round(b["h"] * 10))), b.get("seed", 0) & 0xFFFF)
         st = b.get("st") or {}
         rgb = st.get("rgb") or (0, 0, 0)
         ent_m = (1 << b["ent_bit"]) if "ent_bit" in b else st.get("ent", 0)
         bal = st.get("bal") or (b["kind"] == 2 and b["h"] >= 12.0 and not st)      # панельки и хрущёвки без паспорта: балконы по правилу
-        flags = (1 if st else 0) | (2 if bal else 0) | (4 if st.get("roof") else 0) | (8 if st.get("res") else 0) | (st.get("mt", 0) << 4)
+        flags = (1 if st else 0) | (2 if bal else 0) | (4 if st.get("roof") else 0) | (8 if st.get("res") else 0) | (st.get("mt", 0) << 4) | (128 if b.get("min_h") else 0)
         lv_pp = st.get("lv", 0) if abs(st.get("lv", 0) * 3.0 + 0.8 - b["h"]) < 2.0 else 0
         out += struct.pack("<BBBBBBB", rgb[0], rgb[1], rgb[2], flags, ent_m, min(255, lv_pp), st.get("bald", 0))
         for x, z in b["pts"]:
@@ -2014,7 +2324,8 @@ def poi(t, x, z):
 for n in tagged_nodes:
     poi(n["tags"], *nodes[n["id"]])
 for b in buildings:
-    poi(b["tags"], b["cx"], b["cz"])
+    if not b.get("dup"):
+        poi(b["tags"], b["cx"], b["cz"])
 json.dump(pois, open(os.path.join(OUT, "pois.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
 extra = {}
@@ -2047,7 +2358,7 @@ if "home" not in spawns:
     spawns["home"] = [0.0, 0.0]
 
 meta = {
-    "version": 6, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
+    "version": 7, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
     "x0": X0, "z0": Z0, "nx": NX, "nz": NZ, "chunk": CHUNK, "cell": CELL, "sea_level_offset": YOFF,
     "spawns": spawns, "spawn_yaw": extra.get("spawn_yaw", 0), "exits": exits, "places": places,
     "counts": {"buildings": len(buildings), "roads": len(roads), "barriers": len(barriers), "pois": len(pois), "lines": len(lines), "decals": len(decals), "props": len(props)},

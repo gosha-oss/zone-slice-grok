@@ -11,14 +11,17 @@ var car: VehicleBody3D = null
 var _near_car_hint := false
 
 const QUALITY := {"low": 800.0, "mid": 1400.0, "ultra": 2200.0}
+## Старт — центр города, Соборная площадь (решение 05.12: «начинаем всегда с центра»). Дом героя на Луначарке — CityData.place("home").
+const SPAWN_CENTER := Vector2(700.0, -1050.0)
+const SPAWN_YAW := -44.0     # лицом к обладминистрации
 
 func _ready() -> void:
 	if not CityData.ok:
 		hud.show_message("Нет данных города. Запусти tools/build_city.py")
 		return
-	var spawn := CityData.place("home")
+	var spawn := Vector3(SPAWN_CENTER.x, CityData.height_at(SPAWN_CENTER.x, SPAWN_CENTER.y), SPAWN_CENTER.y)
 	player.teleport(spawn + Vector3(0, 1.2, 0))
-	player.rotation.y = deg_to_rad(float(CityData.meta.get("spawn_yaw", 0.0)))
+	player.rotation.y = deg_to_rad(SPAWN_YAW)
 	hud.setup(player, city)
 	map.setup(player, city)
 	hud.show_message("Строю город…")
@@ -50,7 +53,7 @@ func spawn_car_near_player() -> void:
 	var box := BoxShape3D.new(); box.size = Vector3(2.0, 1.4, 4.6)
 	for r: float in [6.0, 9.0, 12.0, 16.0, 22.0, 30.0, 40.0]:
 		for k in 16:
-			var a: float = yaw + k * TAU / 16.0
+			var a: float = yaw + PI * 0.5 + k * TAU / 16.0     # сначала сбоку от героя, а не прямо перед ним (не загораживает путь)
 			var p: Vector3 = base + Vector3(-sin(a), 0.0, -cos(a)) * float(r)
 			var ground: float = CityData.height_at(p.x, p.z)
 			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, ground + 40.0, p.z), Vector3(p.x, ground - 5.0, p.z))

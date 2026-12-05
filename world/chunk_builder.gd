@@ -80,6 +80,19 @@ const M_CARD := 3       # карточка целиком на четырёху�
 const M_GROUND := 4     # земля: цвет вершины — веса травы, земли, песка, хвои
 const M_CUT := 5        # плитка с вырезом (только в мелких деталях)
 const M_UV := 6         # плитка по своим UV2 (в повторах картинки): панели по сетке панелей, кора по кругу; альфа цвета — побелка (0 = белое)
+const M_ROAD := 7       # асфальт с разбитыми кусками: альфа цвета 0 — целый, 0.5 — разбитый кусок (трещины, крошка), 1 — яма
+
+## Доля разбитых кусков дороги по классу (решение 05.12): жилые 5–10 %, дворы и проезды 15–25 %.
+const DMG_RANGE := {2: Vector2(0.05, 0.10), 3: Vector2(0.15, 0.25)}
+const DMG_CELL := 18.0     # длина «куска» разбитой дороги, м (клетка по миру — одинаково на стыках квадратов)
+const DMG_ZONE := 120.0    # на сколько метров держится одна доля разбитости (улица то лучше, то хуже)
+
+## Детерминированный «случай» по целым координатам: 0..1.
+static func _rnd(ix: int, iz: int, salt: int) -> float:
+	var h := (ix * 73856093) ^ (iz * 19349663) ^ (salt * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFF) / 65535.0
 ## Веса земли по типу покрытия: трава, вытоптанная земля, песок, хвоя.
 const GROUND_W: Array[Color] = [
 	Color(0.35, 0.65, 0.0, 0.0),   # 0 земля
@@ -303,8 +316,9 @@ func _features(p: int) -> ArrayMesh:
 		var npts := g[p + 1]
 		var base_y := g.decode_s16(p + 2) * 0.01
 		var height := g.decode_u16(p + 4) * 0.1
-		var sp := p + 6      # 7 байт стиля из паспорта
-		p += 13
+		var seed_b := g.decode_u16(p + 6)   # случайность дома: одна на все его куски (двор, арка, части)
+		var sp := p + 8      # 7 байт стиля из паспорта
+		p += 15
 		var poly := PackedVector2Array()
 		poly.resize(npts)
 		for k in npts:
@@ -318,7 +332,7 @@ func _features(p: int) -> ArrayMesh:
 		var org := CityData.chunk_origin(_cc)
 		if Landmarks.replaces(org.x + cxz.x, org.z + cxz.y, height):
 			continue
-		_building(poly, base_y, height, kind, p, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
+		_building(poly, base_y, height, kind, seed_b, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
 	# дороги
 	var nr := g.decode_u16(p); p += 2
 	for _r in nr:
@@ -405,7 +419,27 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 	var shade := 0.94 + 0.10 * float(hsh & 0xFF) / 255.0
 	c = Color(c.r * shade, c.g * shade, c.b * shade)
 	var top := base_y + height
-	var bot := base_y - WALL_DOWN
+	# 128 — кусок висит (над аркой, консоль, верх башни на стилобате): стены не уходят в землю, снизу — потолок
+	var hang := (flags & 128) != 0
+	var bot := base_y if hang else base_y - WALL_DOWN
+	if hang:
+		var tri0 := Geometry2D.triangulate_polygon(poly)
+		_mt(CityTex.G01, M_TILE)
+		var cb := _tm(CityTex.G01, 0.22, 1.0)
+		var b0 := v.size()
+		for k in n:
+			v.push_back(Vector3(poly[k].x, base_y, poly[k].y))
+			nrm.push_back(Vector3.DOWN)
+			col.push_back(cb)
+		for t in range(0, tri0.size(), 3):
+			var a := poly[tri0[t]]
+			var b := poly[tri0[t + 1]]
+			var d := poly[tri0[t + 2]]
+			# снизу видно — порядок обратный крыше
+			if (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0.0:
+				idx.push_back(b0 + tri0[t]); idx.push_back(b0 + tri0[t + 2]); idx.push_back(b0 + tri0[t + 1])
+			else:
+				idx.push_back(b0 + tri0[t]); idx.push_back(b0 + tri0[t + 1]); idx.push_back(b0 + tri0[t + 2])
 	var wm := _wall_mat(kind, (flags >> 4) & 3, Color(sr / 255.0, sg / 255.0, sb / 255.0), sr + sg + sb > 0, height, hsh, shade)
 	var wl: int = wm[0]
 	var wmode: int = wm[1]
@@ -702,8 +736,11 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 	var sh2 := 0.9 + 0.2 * float(hr % 10) / 9.0
 	var L := CityTex.A01
 	var target := 0.13
+	var dmg := Vector2.ZERO
 	if cls == 7:
 		L = CityTex.A05; target = 0.16
+	elif surf == 4:
+		L = CityTex.A03; target = 0.10          # бульвар Шевченка — ровный новый асфальт
 	elif surf == 1:
 		L = CityTex.A08 if cls == 6 and hr < 50 else CityTex.A07; target = 0.24
 	elif surf == 2:
@@ -713,13 +750,25 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 	elif cls == 6:
 		L = CityTex.A07 if hr < 60 else CityTex.A08; target = 0.24
 	elif cls <= 1:
-		L = CityTex.A01 if hr < 50 else CityTex.A03; target = 0.11
-	elif cls == 2:
-		L = CityTex.A02 if hr < 60 else CityTex.A01; target = 0.12
+		L = CityTex.A01; target = 0.11          # главные — старый асфальт, заплаты наклейками
+	elif cls <= 3:
+		L = CityTex.A01; target = 0.12          # жилые и дворы — старый асфальт, местами разбитые куски с ямами
+		if (flags & 1) == 0:
+			dmg = DMG_RANGE[cls]
 	else:
-		L = CityTex.A02; target = 0.13
-	_mt(L, M_TILE)
+		L = CityTex.A01; target = 0.14          # тротуары — асфальт без ям
+	var damaged := dmg.y > 0.0
+	_mt(L, M_ROAD if damaged else M_TILE)
 	c = _tm(L, target, sh2)
+	var org := CityData.chunk_origin(_cc)
+	var wk := PackedFloat32Array()
+	wk.resize(n)
+	if damaged:
+		for k in n:
+			var wx := org.x + pts[k].x
+			var wz := org.z + pts[k].z
+			var share := lerpf(dmg.x, dmg.y, _rnd(int(floor(wx / DMG_ZONE)), int(floor(wz / DMG_ZONE)), cls))
+			wk[k] = 1.0 if _rnd(int(floor(wx / DMG_CELL)), int(floor(wz / DMG_CELL)), 7 + cls) < share else 0.0
 	var hw := width * 0.5
 	var skirt := cls <= 3 or (flags & 1) != 0
 	var base := v.size()
@@ -746,10 +795,13 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 		sides[k * 2 + 1] = b
 		v.push_back(a); v.push_back(b)
 		nrm.push_back(Vector3.UP); nrm.push_back(Vector3.UP)
-		col.push_back(c); col.push_back(c)
+		var cw := Color(c.r, c.g, c.b, wk[k] * 0.5)      # 0.5 — разбитый кусок, 1.0 — внутри ямы
+		col.push_back(cw); col.push_back(cw)
 	for k in n - 1:
 		var a := base + k * 2
 		# a = левый, a+1 = правый, a+2 = следующий левый, a+3 = следующий правый
+		if damaged and wk[k] > 0.5 and wk[k + 1] > 0.5 and _pothole(a, c, width, org):
+			continue
 		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
 		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
 	if skirt:
@@ -761,6 +813,89 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 			var b2 := sides[k * 2 + 3]
 			_wall(a, a2, a.y - SKIRT, a2.y - SKIRT, a.y, a2.y, sc)
 			_wall(b2, b, b2.y - SKIRT, b.y - SKIRT, b2.y, b.y, sc)
+
+## Яма внутри куска дороги a..a+3 (левый, правый, следующий левый, следующий правый): кусок режется на рамку
+## и чашу 5×5 точек, середина опускается на 5–12 см. Края куска не делятся — швов с соседями нет.
+## Место, размер и глубина — случайные по миру. Возвращает false, если ямы здесь нет.
+func _pothole(a: int, c: Color, width: float, org: Vector3) -> bool:
+	var L0 := v[a]; var R0 := v[a + 1]; var L1 := v[a + 2]; var R1 := v[a + 3]
+	var mid := (L0 + R0 + L1 + R1) * 0.25
+	var ix := int(floor((org.x + mid.x) * 2.0))
+	var iz := int(floor((org.z + mid.z) * 2.0))
+	if _rnd(ix, iz, 101) > 0.55:
+		return false
+	var seg := (Vector2(L1.x + R1.x, L1.z + R1.z) - Vector2(L0.x + R0.x, L0.z + R0.z)).length() * 0.5
+	if seg < 2.0 or width < 2.5:
+		return false
+	var plen := minf(0.5 + 0.9 * _rnd(ix, iz, 102), seg * 0.6)
+	var pwid := minf(0.4 + 0.7 * _rnd(ix, iz, 103), width * 0.45)
+	var uc := 0.5 + (_rnd(ix, iz, 104) - 0.5) * (1.0 - plen / seg - 0.2)
+	var tc := 0.5 + (_rnd(ix, iz, 105) - 0.5) * (1.0 - (pwid + 0.8) / width)
+	var u0 := uc - plen / seg * 0.5; var u1 := uc + plen / seg * 0.5
+	var t0 := tc - pwid / width * 0.5; var t1 := tc + pwid / width * 0.5
+	var depth := 0.05 + 0.07 * _rnd(ix, iz, 106)
+	const G := 4
+	var gi := PackedInt32Array()
+	gi.resize((G + 1) * (G + 1))
+	var pos := PackedVector3Array()
+	pos.resize((G + 1) * (G + 1))
+	for i in G + 1:
+		for j in G + 1:
+			var u := lerpf(u0, u1, float(i) / G)
+			var t := lerpf(t0, t1, float(j) / G)
+			var p := L0.lerp(L1, u).lerp(R0.lerp(R1, u), t)
+			if i > 0 and i < G and j > 0 and j < G:
+				var ri := (float(i) / G - 0.5) * 2.0
+				var rj := (float(j) / G - 0.5) * 2.0
+				var f := clampf(1.0 - (ri * ri + rj * rj) * 0.9, 0.3, 1.0) * (0.75 + 0.5 * _rnd(ix + i, iz + j, 107))
+				p.y -= depth * f
+			pos[i * (G + 1) + j] = p
+	for i in G + 1:
+		for j in G + 1:
+			var p := pos[i * (G + 1) + j]
+			var nn := Vector3.UP
+			if i > 0 and i < G and j > 0 and j < G:
+				var du := pos[(i + 1) * (G + 1) + j] - pos[(i - 1) * (G + 1) + j]
+				var dt := pos[i * (G + 1) + j + 1] - pos[i * (G + 1) + j - 1]
+				nn = du.cross(dt).normalized()
+				if nn.y < 0.0:
+					nn = -nn
+			gi[i * (G + 1) + j] = v.size()
+			v.push_back(p)
+			nrm.push_back(nn)
+			var dk := 1.0 - 0.28 * clampf((L0.lerp(L1, lerpf(u0, u1, float(i) / G)).lerp(R0.lerp(R1, lerpf(u0, u1, float(i) / G)), lerpf(t0, t1, float(j) / G)).y - p.y) / 0.1, 0.0, 1.0)
+			col.push_back(Color(c.r * dk, c.g * dk, c.b * dk, 1.0))
+	var ref := signf((L1 - L0).cross(R0 - L0).y)
+	var tri := func(i0: int, i1: int, i2: int) -> void:
+		var sgn := signf((v[i1] - v[i0]).cross(v[i2] - v[i0]).y)
+		idx.push_back(i0)
+		if sgn == ref:
+			idx.push_back(i1); idx.push_back(i2)
+		else:
+			idx.push_back(i2); idx.push_back(i1)
+	# чаша
+	for i in G:
+		for j in G:
+			var q00 := gi[i * (G + 1) + j]; var q10 := gi[(i + 1) * (G + 1) + j]
+			var q11 := gi[(i + 1) * (G + 1) + j + 1]; var q01 := gi[i * (G + 1) + j + 1]
+			tri.call(q00, q10, q11)
+			tri.call(q00, q11, q01)
+	# рамка: каждая сторона ямы соединяется со своим краем куска веером от двух углов
+	var h := G / 2
+	var iL0 := a; var iR0 := a + 1; var iL1 := a + 2; var iR1 := a + 3
+	for j in G:      # сторона u0 ↔ край L0–R0
+		tri.call(iL0 if j < h else iR0, gi[0 * (G + 1) + j], gi[0 * (G + 1) + j + 1])
+	tri.call(iL0, iR0, gi[0 * (G + 1) + h])
+	for i in G:      # сторона t1 ↔ край R0–R1
+		tri.call(iR0 if i < h else iR1, gi[i * (G + 1) + G], gi[(i + 1) * (G + 1) + G])
+	tri.call(iR0, iR1, gi[h * (G + 1) + G])
+	for j in G:      # сторона u1 ↔ край L1–R1
+		tri.call(iL1 if j < h else iR1, gi[G * (G + 1) + j], gi[G * (G + 1) + j + 1])
+	tri.call(iL1, iR1, gi[G * (G + 1) + h])
+	for i in G:      # сторона t0 ↔ край L0–L1
+		tri.call(iL0 if i < h else iL1, gi[i * (G + 1)], gi[(i + 1) * (G + 1)])
+	tri.call(iL0, iL1, gi[h * (G + 1)])
+	return true
 
 # ---------- детали дорог ----------
 func _dquad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:

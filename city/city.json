@@ -1,5 +1,5 @@
 {
- "version": 6,
+ "version": 7,
  "name": "Черкассы",
  "origin": {
   "lat": 49.435,
@@ -26,8 +26,8 @@
  "exits": [
   {
    "name": "Смела",
-   "x": -4578.7,
-   "z": 6165.4,
+   "x": -4580.7,
+   "z": 6168.0,
    "yaw": -37.3,
    "width": 11.0
   },
@@ -497,13 +497,13 @@
   }
  ],
  "counts": {
-  "buildings": 83109,
+  "buildings": 83700,
   "roads": 33759,
-  "barriers": 62456,
+  "barriers": 62448,
   "pois": 6345,
-  "lines": 22690,
-  "decals": 20876,
-  "props": 286882
+  "lines": 22787,
+  "decals": 20637,
+  "props": 287592
  },
  "attribution": "Карта: © участники OpenStreetMap (ODbL) · Высоты: NASA SRTM"
 }
