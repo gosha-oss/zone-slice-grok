@@ -16,6 +16,8 @@ const REPLACED := [
 ]
 
 static func replaces(x: float, z: float, h: float) -> bool:
+	if PilotBuildings.covers(x, z):
+		return true
 	for r: Array in REPLACED:
 		if h >= float(r[3]) and Vector2(x - float(r[0]), z - float(r[1])).length() < float(r[2]):
 			return true

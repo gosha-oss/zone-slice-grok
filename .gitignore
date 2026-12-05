@@ -14,3 +14,8 @@ vehicles/slk55/
 
 # листы текстур города: собираются tools/textures/make_city_arrays.py из 02_processed (большие)
 textures/city/*.webp
+
+# плитки пилота — копии из 03_source_assets/textures/02_processed (tools/pilot/make_textures.py)
+textures/pilot/*_alb.jpg
+textures/pilot/*_nrm.png
+textures/pilot/*_orm.png

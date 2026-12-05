@@ -221,6 +221,18 @@ else:
 raw_dem = raw                                # исходные высоты нужны для воды (водохранилище в них ровное)
 raw = raw - corr
 H = ndimage.gaussian_filter(raw, 3.0)        # сгладить шум домов и деревьев в данных высот
+# ровные площадки под зданиями пилота (tools/city_fix.json → "flatten"): радар даёт под большими
+# домами горб/уклон в 2–4 м, а у настоящей площади пол ровный. Внутри контура + запас — заданная высота,
+# дальше плавный переход к рельефу.
+for _fz in CITY_FIX.get("flatten", []):
+    _img = Image.new("L", (GW, GH), 0)
+    ImageDraw.Draw(_img).polygon([((x - X0) / CELL, (z - Z0) / CELL) for x, z in _fz["poly"]], fill=255)
+    _m = np.asarray(_img, dtype=np.float32) / 255.0
+    _m = ndimage.binary_dilation(_m > 0.5, iterations=max(1, int(round(_fz.get("margin", 12.0) / CELL)))).astype(np.float32)
+    _w = np.maximum(_m, ndimage.gaussian_filter(_m, _fz.get("blend", 20.0) / CELL / 2.0) * 1.6).clip(0, 1)
+    _t = float(_fz["h"]) if _fz.get("h") is not None else float(H[_m > 0.5].mean())
+    H = H * (1.0 - _w) + _t * _w
+    print("ровная площадка %s: %.2f м, клеток %d" % (_fz.get("name", "?"), _t, int((_m > 0.5).sum())))
 HR = ndimage.gaussian_filter(H, 2.0)         # ещё более гладкое поле — профиль дорог
 print("высоты:", float(raw.min()), float(raw.max()))
 
