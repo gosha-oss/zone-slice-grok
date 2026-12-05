@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://player/player.tscn" id="2"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://ui/hud.gd" id="5"]
 [ext_resource type="Script" path="res://ui/map_screen.gd" id="6"]
 [ext_resource type="Script" path="res://world/checkpoints.gd" id="7"]
+[ext_resource type="Script" path="res://world/landmarks.gd" id="8"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1")
@@ -23,6 +24,9 @@ script = ExtResource("4")
 [node name="City" type="Node3D" parent="."]
 script = ExtResource("3")
 target_path = NodePath("../Player")
+
+[node name="Landmarks" type="Node3D" parent="."]
+script = ExtResource("8")
 
 [node name="Checkpoints" type="Node3D" parent="."]
 script = ExtResource("7")

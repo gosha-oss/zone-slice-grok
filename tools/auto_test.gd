@@ -48,7 +48,7 @@ func _check(cond: bool, text: String) -> void:
 	if not cond:
 		fails.append(text)
 
-## Только снимки: --shots=x,z,вверх,поворот,наклон,час,лёт(0/1);… (вместе с --autotest=ПАПКА)
+## Только снимки: --shots=x,z,вверх,поворот,наклон,час,лёт(0/1)[,свет 0–3];… (вместе с --autotest=ПАПКА)
 func _only_shots(spec: String) -> void:
 	GameClock.paused = true
 	await _wait_city()
@@ -57,6 +57,8 @@ func _only_shots(spec: String) -> void:
 		var f := part.split_floats(",")
 		if f.size() < 7:
 			continue
+		if f.size() >= 8:
+			main.get_node("DayNight").look = clampi(int(f[7]), 0, 3)
 		await _goto(f[0], f[1], f[2], f[3], f[4], f[5], f[6] > 0.5)
 		k += 1
 		await _shot("shot_%02d" % k)

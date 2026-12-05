@@ -123,3 +123,4 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F5: city.set_quality(QUALITY.low); hud.flash("Дальность: низко")
 			KEY_F6: city.set_quality(QUALITY.mid); hud.flash("Дальность: средне")
 			KEY_F7: city.set_quality(QUALITY.ultra); hud.flash("Дальность: ультра")
+			KEY_F9: hud.flash($DayNight.cycle_look())

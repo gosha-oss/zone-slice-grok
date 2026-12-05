@@ -310,6 +310,14 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			poly[k] = Vector2(g.decode_s16(p) * U, g.decode_s16(p + 2) * U)
 			p += 4
+		# ориентиры силуэта (собор, телевышка, трубы…) стоят отдельными моделями — их коробки не строим
+		var cxz := Vector2.ZERO
+		for q in poly:
+			cxz += q
+		cxz /= float(maxi(npts, 1))
+		var org := CityData.chunk_origin(_cc)
+		if Landmarks.replaces(org.x + cxz.x, org.z + cxz.y, height):
+			continue
 		_building(poly, base_y, height, kind, p, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
 	# дороги
 	var nr := g.decode_u16(p); p += 2
