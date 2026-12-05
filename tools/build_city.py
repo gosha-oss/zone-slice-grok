@@ -16,6 +16,11 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "."
+# поправки поверх OSM: ширина улиц и этажность (tools/city_fix.json)
+_fixp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "city_fix.json")
+CITY_FIX = json.load(open(_fixp, encoding="utf-8")) if os.path.exists(_fixp) else {}
+FIX_W = {int(k): float(v[0]) for k, v in CITY_FIX.get("road_width", {}).items()}
+FIX_LV = {int(k): int(v[0]) for k, v in CITY_FIX.get("levels", {}).items()}
 OUT = sys.argv[2] if len(sys.argv) > 2 else "city"
 os.makedirs(OUT, exist_ok=True)
 
@@ -360,6 +365,9 @@ for w in ways.values():
         continue
     bridge = t.get("bridge") not in (None, "no")
     passage = t.get("tunnel") == "building_passage"
+    crossing = t.get("footway") == "crossing" or t.get("cycleway") == "crossing" or t.get("path") == "crossing"
+    if w["id"] in FIX_W:
+        width = FIX_W[w["id"]]
     sf = t.get("surface", "")
     surf = 1 if sf in ("paving_stones", "sett", "cobblestone", "unhewn_cobblestone", "bricks") or (cls == 6 and not sf) else (2 if sf.startswith("concrete") else 0)
     node_s = [0.0]
@@ -368,7 +376,7 @@ for w in ways.values():
     roads.append({"cls": cls, "w": float(width), "bridge": bridge, "pts": resample(p, STEP if cls != 5 else 4.0),
                   "name": t.get("name", ""), "ref": t.get("highway", t.get("railway")), "id": w["id"], "surf": surf,
                   "nids": [n for n in w["nodes"] if n in nodes], "node_s": node_s, "lanes_tag": num_i(t.get("lanes")),
-                  "oneway": t.get("oneway") in ("yes", "1", "true") or t.get("junction") == "roundabout", "passage": passage})
+                  "oneway": t.get("oneway") in ("yes", "1", "true") or t.get("junction") == "roundabout", "passage": passage, "crossing": crossing})
 # бульвар Шевченка — центральная улица, покрытие «как новое» (решение 05.12): surf 4
 n_shev = 0
 for r in roads:
@@ -595,7 +603,8 @@ if os.environ.get("DBG"):
                         X0=X0, Z0=Z0, CELL=CELL)
     json.dump(bridge_audit, open(os.path.join(OUT, "_bridges.json"), "w"), ensure_ascii=False, indent=1)
 for r in roads:
-    r["y"] = np.asarray(r["hr"], dtype=np.float64) - YOFF + LIFT[r["cls"]]
+    # на перекрёстке дорога старше класса лежит на миллиметры выше — полосы не мерцают друг сквозь друга
+    r["y"] = np.asarray(r["hr"], dtype=np.float64) - YOFF + LIFT[r["cls"]] + (0.012 - 0.004 * min(r["cls"], 3) if r["cls"] <= 3 else 0.0) + (r["id"] % 4) * 0.0008
     if r["cls"] == 5 and not r["bridge"]:
         # тропы и тротуары лежат на готовой земле
         xs = [p[0] for p in r["pts"]]; zs = [p[1] for p in r["pts"]]
@@ -696,6 +705,9 @@ def add_building(p, t, w=None, oid=None):
         if st.get("lv") and st.get("conf", 0) >= 1 and "height" not in t and "building:levels" not in t:
             h = st["lv"] * 3.0 + 0.8
             if st["lv"] >= 4 and kind in (0, 1): kind = 2
+    if oid in FIX_LV and "height" not in t and "building:levels" not in t and not (st and st.get("lv") and st.get("conf", 0) >= 1):
+        h = FIX_LV[oid] * 3.0 + 0.8
+        if FIX_LV[oid] >= 4 and kind in (0, 1): kind = 2
     xs = [q[0] for q in p]; zs = [q[1] for q in p]
     ys = sample_tri(Hf, xs, zs)
     seed_ = ((int(round(sum(xs) / len(xs) * 10)) * 73856093) ^ (int(round(sum(zs) / len(zs) * 10)) * 19349663)) & 0xFFFF
@@ -893,7 +905,8 @@ for r in roads:
             n_cut += 1
             continue
     # вплотную к стене: сдвигаем ось от стены, ширина та же
-    if r["cls"] == 3:
+    if r["cls"] in (2, 3):
+        lim_ = 1.6 if r["cls"] == 3 else 1.2       # жилую улицу двигаем меньше: ось на карте бывает не по середине проезда
         near = [j for j in btree.query(ls.buffer(r["w"] / 2 + 0.3))]
         if near:
             pts = list(r["pts"]); moved = False
@@ -904,7 +917,7 @@ for r in roads:
                     if bpolys[j].contains(P0):
                         continue
                     need = r["w"] / 2 + 0.25 - d
-                    if 0 < need < 1.6:
+                    if 0 < need < lim_:
                         q_ = bpolys[j].exterior.interpolate(bpolys[j].exterior.project(P0))
                         dx, dz = P0.x - q_.x, P0.y - q_.y
                         dl = math.hypot(dx, dz) or 1.0
@@ -915,6 +928,34 @@ for r in roads:
                 r["pts"] = pts; n_shift += 1
     new_roads.append(r)
 roads = new_roads
+# тротуары не лежат на проезжей части (переходы — да): куски тротуара глубже 0.5 м внутрь проезжей части убираются
+_cwp = [_LS(r["pts"]).buffer(r["w"] / 2 - 0.5, cap_style=2) for r in roads if r["cls"] <= 3 and not r["bridge"] and len(r["pts"]) >= 2 and r["w"] > 1.2]
+_cwt2 = _STR(_cwp)
+n_wcut = 0; new_roads = []
+for r in roads:
+    if r["cls"] != 5 or r.get("crossing") or r["bridge"] or len(r["pts"]) < 2:
+        new_roads.append(r); continue
+    inside = np.array([any(_cwp[j].contains(_BPt(p_)) for j in _cwt2.query(_BPt(p_))) for p_ in r["pts"]])
+    if not inside.any():
+        new_roads.append(r); continue
+    n_wcut += 1
+    k = 0; n_pts = len(r["pts"])
+    while k < n_pts:
+        if inside[k]:
+            k += 1; continue
+        k1 = k
+        while k1 < n_pts and not inside[k1]:
+            k1 += 1
+        if k1 - k >= 2:
+            rr = dict(r)
+            for key_ in ("pts", "hr", "y"):
+                if key_ in r:
+                    rr[key_] = r[key_][k:k1]
+            rr["nids"] = []; rr["node_s"] = []
+            new_roads.append(rr)
+        k = k1
+roads = new_roads
+print("тротуаров обрезано у проезжей части:", n_wcut)
 # половины проспекта (две односторонние дороги) не должны накладываться: раздвигаем их, ширина та же
 _ow = [r for r in roads if r["oneway"] and r["cls"] <= 2 and not r["bridge"] and len(r["pts"]) >= 2]
 _owl = [_LS(r["pts"]) for r in _ow]
@@ -2174,10 +2215,68 @@ def split_line(pts, ys):
         pieces.append((cur_c, cur))
     return pieces
 
+# ---------- площади, пешеходные зоны, стоянки: покрытие областью (решение 05.12: Соборная площадь — плитка, а не газон) ----------
+# surf: 0 асфальт (A01), 1 серая плитка (A07), 2 фигурная плитка (A08), 3 бетон (A09)
+AREA_HW = ("pedestrian", "footway", "service", "residential", "unclassified", "platform", "living_street")
+def area_surf(t):
+    sf = t.get("surface", "")
+    if sf in UNPAVED:
+        return None
+    if sf in ("paving_stones", "sett", "cobblestone", "unhewn_cobblestone", "bricks"):
+        return 2 if (hsh(len(t), len(sf)) % 3 == 0) else 1
+    if sf.startswith("concrete"):
+        return 3
+    if sf == "asphalt":
+        return 0
+    hw_ = t.get("highway") or t.get("area:highway") or ""
+    if hw_ in ("pedestrian", "footway", "platform") or t.get("place") == "square":
+        return 1
+    return 0
+area_polys = []
+def _add_area(ring, t):
+    sv = area_surf(t)
+    if sv is None or len(ring) < 4:
+        return
+    P_ = _Poly(ring)
+    if not P_.is_valid:
+        P_ = P_.buffer(0)
+    for piece in _simple_pieces(P_):
+        if piece.area >= 20.0:
+            area_polys.append((sv, piece, t))
+for w in area_ways:
+    t = w["tags"]
+    if (t.get("highway") in AREA_HW and t.get("area") == "yes") or t.get("area:highway") in ("pedestrian", "footway", "service", "residential", "unclassified", "living_street") \
+            or t.get("place") == "square" or (t.get("amenity") == "parking" and t.get("parking", "surface") == "surface" and "building" not in t):
+        _add_area(way_pts(w), t)
+for r in rels:
+    t = r.get("tags", {})
+    if t.get("type") == "multipolygon" and (t.get("highway") in AREA_HW or t.get("area:highway") or t.get("place") == "square" or (t.get("amenity") == "parking" and t.get("parking", "surface") == "surface")):
+        outer, inner = rel_rings(r)
+        holes = [_Poly(h) for h in inner if len(h) >= 4]
+        for ring in outer:
+            if len(ring) < 4:
+                continue
+            sv = area_surf(t)
+            if sv is None:
+                continue
+            Q_ = _Poly(ring, [list(h.exterior.coords) for h in holes if _Poly(ring).contains(h.representative_point())]).buffer(0)
+            for piece in _simple_pieces(Q_):
+                if piece.area >= 20.0:
+                    area_polys.append((sv, piece, t))
+# площадь (place=square) часто нарисована поверх пешеходной зоны — второй слой не нужен
+_ped = [q[1] for q in area_polys if q[2].get("place") != "square"]
+_pt = _STR(_ped) if _ped else None
+def _covered(P_):
+    if _pt is None:
+        return False
+    return sum(_ped[j].intersection(P_).area for j in _pt.query(P_)) > 0.5 * P_.area
+area_polys = [q for q in area_polys if q[2].get("place") != "square" or not _covered(q[1])]
+print("площадей, пешеходных зон и стоянок (покрытие областью):", len(area_polys), "площадь, м²:", round(sum(q[1].area for q in area_polys)))
+
 chunks = {}
 def ch(c):
     if c not in chunks:
-        chunks[c] = {"b": [], "r": [], "w": [], "l": [], "d": [], "p": []}
+        chunks[c] = {"b": [], "r": [], "w": [], "l": [], "d": [], "p": [], "a": []}
     return chunks[c]
 def valid(c):
     return 0 <= c[0] < NX and 0 <= c[1] < NZ
@@ -2185,6 +2284,10 @@ def valid(c):
 for b in buildings:
     c = chunk_of(b["cx"], b["cz"])
     if valid(c): ch(c)["b"].append(b)
+for sv, P_, t in area_polys:
+    cc_ = P_.representative_point()
+    c = chunk_of(cc_.x, cc_.y)
+    if valid(c): ch(c)["a"].append((sv, _ring(P_)))
 for r in roads:
     for c, pts in split_line(r["pts"], r["y"]):
         if valid(c): ch(c)["r"].append((r, pts))
@@ -2280,6 +2383,13 @@ for c, d in chunks.items():
     out += struct.pack("<H", len(pl))
     for t_, x, z, y, yaw, var in pl:
         out += struct.pack("<BhhhhB", t_, i16((x - ox) / U), i16((z - oz) / U), i16(y * 100), i16(((yaw + 180) % 360 - 180) * 10), var)
+    al = d["a"][:65535]
+    out += struct.pack("<H", len(al))
+    for sv, pts in al:
+        pts = pts[:65535]
+        out += struct.pack("<BH", sv, len(pts))
+        for x, z in pts:
+            out += struct.pack("<hh", i16((x - ox) / U), i16((z - oz) / U))
     records[c] = bytes(out)
 # квадраты только с водой тоже нужны (лист воды)
 for cz in range(NZ):
@@ -2288,7 +2398,7 @@ for cz in range(NZ):
             continue
         wb = water_blob(cx, cz)
         if wb[0]:
-            records[(cx, cz)] = wb + struct.pack("<HHHHHH", 0, 0, 0, 0, 0, 0)
+            records[(cx, cz)] = wb + struct.pack("<HHHHHHH", 0, 0, 0, 0, 0, 0, 0)
 
 head = bytearray(b"CGEO") + struct.pack("<II", NX, NZ)
 table = bytearray()
@@ -2358,7 +2468,7 @@ if "home" not in spawns:
     spawns["home"] = [0.0, 0.0]
 
 meta = {
-    "version": 7, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
+    "version": 8, "name": "Черкассы", "origin": {"lat": LAT0, "lon": LON0}, "m_per_deg": {"lat": MLAT, "lon": MLON},
     "x0": X0, "z0": Z0, "nx": NX, "nz": NZ, "chunk": CHUNK, "cell": CELL, "sea_level_offset": YOFF,
     "spawns": spawns, "spawn_yaw": extra.get("spawn_yaw", 0), "exits": exits, "places": places,
     "counts": {"buildings": len(buildings), "roads": len(roads), "barriers": len(barriers), "pois": len(pois), "lines": len(lines), "decals": len(decals), "props": len(props)},

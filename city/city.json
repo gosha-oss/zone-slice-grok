@@ -1,5 +1,5 @@
 {
- "version": 7,
+ "version": 8,
  "name": "Черкассы",
  "origin": {
   "lat": 49.435,
@@ -498,12 +498,12 @@
  ],
  "counts": {
   "buildings": 83700,
-  "roads": 33759,
-  "barriers": 62448,
+  "roads": 35582,
+  "barriers": 62383,
   "pois": 6345,
   "lines": 22787,
-  "decals": 20637,
-  "props": 287592
+  "decals": 20642,
+  "props": 287589
  },
  "attribution": "Карта: © участники OpenStreetMap (ODbL) · Высоты: NASA SRTM"
 }

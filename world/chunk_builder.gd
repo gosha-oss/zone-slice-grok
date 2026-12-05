@@ -389,6 +389,18 @@ func _features(p: int) -> ArrayMesh:
 	for _q in np:
 		_prop(g[p], Vector3(g.decode_s16(p + 1) * U, g.decode_s16(p + 5) * 0.01, g.decode_s16(p + 3) * U), g.decode_s16(p + 7) * 0.1, g[p + 9])
 		p += 10
+	# площади, пешеходные зоны, стоянки — покрытие областью
+	var na := g.decode_u16(p); p += 2
+	for _a in na:
+		var asurf := g[p]
+		var anp := g.decode_u16(p + 1)
+		p += 3
+		var apoly := PackedVector2Array()
+		apoly.resize(anp)
+		for k in anp:
+			apoly[k] = Vector2(g.decode_s16(p) * U, g.decode_s16(p + 2) * U)
+			p += 4
+		_area(apoly, asurf)
 	if wv.is_empty():
 		return null
 	var wn := PackedVector3Array()
@@ -813,6 +825,43 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 			var b2 := sides[k * 2 + 3]
 			_wall(a, a2, a.y - SKIRT, a2.y - SKIRT, a.y, a2.y, sc)
 			_wall(b2, b, b2.y - SKIRT, b.y - SKIRT, b2.y, b.y, sc)
+
+## Площадь, пешеходная зона, стоянка: многоугольник режется сеткой 8 м, каждая точка — по земле (+6 см, ниже дорог).
+## surf: 0 асфальт, 1 серая плитка, 2 фигурная плитка, 3 бетон.
+const AREA_LAYERS := [[0, 0.12], [6, 0.24], [7, 0.24], [8, 0.26]]
+func _area(poly: PackedVector2Array, surf: int) -> void:
+	if poly.size() < 3:
+		return
+	var lt: Array = AREA_LAYERS[mini(surf, 3)]
+	var L: int = lt[0]
+	_mt(L, M_TILE)
+	var c := _tm(L, float(lt[1]), 1.0)
+	var org := CityData.chunk_origin(_cc)
+	var mn := poly[0]; var mx := poly[0]
+	for q in poly:
+		mn = mn.min(q); mx = mx.max(q)
+	const CS := 8.0
+	for gx in range(int(floor(mn.x / CS)), int(ceil(mx.x / CS))):
+		for gz in range(int(floor(mn.y / CS)), int(ceil(mx.y / CS))):
+			var cell := PackedVector2Array([Vector2(gx * CS, gz * CS), Vector2((gx + 1) * CS, gz * CS), Vector2((gx + 1) * CS, (gz + 1) * CS), Vector2(gx * CS, (gz + 1) * CS)])
+			for piece: PackedVector2Array in Geometry2D.intersect_polygons(poly, cell):
+				var tri := Geometry2D.triangulate_polygon(piece)
+				if tri.is_empty():
+					continue
+				var base := v.size()
+				for q in piece:
+					v.push_back(Vector3(q.x, CityData.height_at(org.x + q.x, org.z + q.y) + 0.06, q.y))
+					nrm.push_back(Vector3.UP)
+					col.push_back(c)
+				for t in range(0, tri.size(), 3):
+					var a := piece[tri[t]]
+					var b := piece[tri[t + 1]]
+					var d := piece[tri[t + 2]]
+					if (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0.0:
+						idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 1]); idx.push_back(base + tri[t + 2])
+					else:
+						idx.push_back(base + tri[t]); idx.push_back(base + tri[t + 2]); idx.push_back(base + tri[t + 1])
+	_plain()
 
 ## Яма внутри куска дороги a..a+3 (левый, правый, следующий левый, следующий правый): кусок режется на рамку
 ## и чашу 5×5 точек, середина опускается на 5–12 см. Края куска не делятся — швов с соседями нет.
