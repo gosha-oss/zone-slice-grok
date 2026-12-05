@@ -1,7 +1,8 @@
 // Общий код материала города. Слой и способ берутся из UV (x — номер слоя, y — способ):
 // 0 — просто цвет вершины, 1 — плитка, 2 — серая плитка с перекраской по маске,
 // 3 — карточка (окно, дверь, панель забора: UV2 от 0 до 1), 4 — земля (смесь четырёх слоёв по весам в цвете вершины),
-// 5 — плитка с вырезом (сетка, штакетник).
+// 5 — плитка с вырезом (сетка, штакетник), 6 — плитка по своим координатам UV2 (в повторах картинки):
+// панели дома по сетке панелей, кора по кругу ствола; у этого способа альфа цвета вершины — побелка (0 = белое).
 // Плитка ложится по миру: верх — по осям X/Z, стены — вдоль стены, скаты — вдоль ската.
 
 uniform sampler2DArray alb_arr : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -13,6 +14,7 @@ uniform float plain_gain = 0.448;     // как раньше: цвет верш�
 uniform float tex_gain = 0.55;    // свет сцены настроен под тёмные цвета вершин, поэтому фото-текстуры приглушаем
 uniform float normal_strength = 1.0;
 uniform float macro_amount = 0.45;    // крупные пятна, чтобы плитка не повторялась на глаз
+uniform float cellvar[56];            // 1 — слой из отдельных плит: у каждой свой тон, часть зеркально; 2 — ещё и свой кусок картинки (панели: стыки прячутся в швах)
 // слои земли (номера из world/city_tex.gd): трава A10, вытоптанная земля A11, песок A06, хвоя A12
 const int G_GRASS = 9;
 const int G_EARTH = 10;
@@ -47,7 +49,7 @@ void city_vertex(vec3 vtx, vec3 nrm, vec2 uv, vec2 uv2, mat4 model, mat4 modelvi
 		vec3 c = cross(vec3(0.0, 1.0, 0.0), nrm);
 		t = length(c) > 0.001 ? normalize(c) : vec3(1.0, 0.0, 0.0);
 		b = cross(nrm, t);
-		o_uv = o_mode == 3 ? uv2 : vec2(dot(p, t), -dot(p, b));
+		o_uv = (o_mode == 3 || o_mode == 6) ? uv2 : vec2(dot(p, t), -dot(p, b));
 	}
 	o_xz = p.xz;
 	o_t = (modelview * vec4(t, 0.0)).xyz;
@@ -60,6 +62,10 @@ vec3 unpack_n(vec2 rg) {
 }
 
 // крупное пятно: тот же слой, но очень мелко и со сдвигом
+float hash12(vec2 q) {
+	return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453);
+}
+
 float macro(int L, vec2 uv) {
 	float m = dot(textureLod(alb_arr, vec3(uv * 0.093 + vec2(0.37, 0.61), float(L)), 5.0).rgb, vec3(0.3333));
 	return mix(1.0, clamp(m / max(lums[L], 0.02), 0.72, 1.3), macro_amount);
@@ -101,10 +107,28 @@ void city_fragment(int L, int mode, vec2 f_uv, vec3 f_t, vec3 f_b, vec2 f_xz, ve
 		ground_add(G_NEEDLES, w.w, f_uv, a, tn, o);
 		albedo = a * tex_gain;
 	} else {
-		vec2 uv = mode == 3 ? f_uv : f_uv / scales[L];
-		vec4 a = texture(alb_arr, vec3(uv, float(L)));
-		tn = unpack_n(texture(nrm_arr, vec3(uv, float(L))).rg);
-		o = texture(orm_arr, vec3(uv, float(L))).rgb;
+		vec2 uv = (mode == 3 || mode == 6) ? f_uv : f_uv / scales[L];
+		vec2 duvx = dFdx(uv);
+		vec2 duvy = dFdy(uv);
+		float tone = 1.0;
+		float mir = 1.0;
+		if (cellvar[L] > 0.5 && mode != 3) {
+			// каждая плита своя: тон ±7 %, половина зеркально (стыки прячутся в швах панелей)
+			vec2 cell = floor(uv);
+			float h = hash12(cell);
+			tone = 0.93 + 0.14 * fract(h * 7.31);
+			if (h < 0.5) {
+				uv.x = cell.x + 1.0 - (uv.x - cell.x);
+				mir = -1.0;
+			}
+			if (cellvar[L] > 1.5) {
+				uv += vec2(fract(h * 13.7), fract(h * 29.3));
+			}
+		}
+		vec4 a = textureGrad(alb_arr, vec3(uv, float(L)), duvx, duvy);
+		tn = unpack_n(textureGrad(nrm_arr, vec3(uv, float(L)), duvx, duvy).rg);
+		tn.x *= mir;
+		o = textureGrad(orm_arr, vec3(uv, float(L)), duvx, duvy).rgb;
 		vec3 c = a.rgb;
 		if (mode == 2) {
 			// серая плитка: маска говорит, где краска; цвет вершины — цвет краски
@@ -113,8 +137,16 @@ void city_fragment(int L, int mode, vec2 f_uv, vec3 f_t, vec3 f_b, vec2 f_xz, ve
 		} else {
 			c *= col.rgb * 2.0;
 		}
-		if (mode == 1 || mode == 2) {
-			c *= macro(L, uv);
+		if (mode == 1 || mode == 2 || mode == 6) {
+			c *= macro(L, uv) * tone;
+		}
+		if (mode == 6) {
+			// побелка низа ствола: край рваный по рельефу коры, известь лежит на выступах
+			float relief = dot(a.rgb, vec3(0.3333)) / max(lums[L], 0.02);
+			float lime = smoothstep(0.38, 0.62, (1.0 - col.a) + (relief - 1.0) * 0.5 + (hash12(floor(uv * vec2(9.0, 5.0))) - 0.5) * 0.25);
+			vec3 limec = vec3(0.74, 0.74, 0.70) * (0.6 + 0.4 * clamp(relief, 0.5, 1.5)) * (col.r * 2.0);
+			c = mix(c, limec, lime * 0.88);
+			o.g = mix(o.g, 0.95, lime);
 		}
 		albedo = c * tex_gain;
 		if (mode == 3 || mode == 5) {

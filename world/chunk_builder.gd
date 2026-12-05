@@ -66,6 +66,7 @@ var gc := PackedColorArray()
 var gi := PackedInt32Array()
 var lamps := PackedVector3Array()   # где висят лампы (для настоящих источников света рядом с игроком)
 var _ck := ""
+var _cc := Vector2i.ZERO   # текущий квадрат (вершины внутри него — от его угла)
 # текстуры: у каждой вершины UV = (номер слоя, способ), UV2 — координаты карточки (окно, дверь, панель)
 var uv := PackedVector2Array()
 var uv2 := PackedVector2Array()
@@ -78,6 +79,7 @@ const M_TINT := 2       # серая плитка, цвет вершины — �
 const M_CARD := 3       # карточка целиком на четырёхугольник
 const M_GROUND := 4     # земля: цвет вершины — веса травы, земли, песка, хвои
 const M_CUT := 5        # плитка с вырезом (только в мелких деталях)
+const M_UV := 6         # плитка по своим UV2 (в повторах картинки): панели по сетке панелей, кора по кругу; альфа цвета — побелка (0 = белое)
 ## Веса земли по типу покрытия: трава, вытоптанная земля, песок, хвоя.
 const GROUND_W: Array[Color] = [
 	Color(0.35, 0.65, 0.0, 0.0),   # 0 земля
@@ -99,6 +101,7 @@ static func build(c: Vector2i, with_shape: bool) -> Dictionary:
 func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var D := CityData
 	_ck = "%d_%d" % [c.x, c.y]
+	_cc = c
 	_terrain(c)
 	var rec := D.chunk_record(c)
 	var water: ArrayMesh = null
@@ -399,11 +402,39 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 	var wl: int = wm[0]
 	var wmode: int = wm[1]
 	var wcol: Color = wm[2]
-	_mt(wl, wmode)
-	for k in n:
-		var a := poly[k]
-		var b := poly[(k + 1) % n]
-		_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, wcol)
+	if wl == CityTex.B05 or wl == CityTex.B06:
+		# панельный дом: картинка панели ложится ровно на сетку этажей и пролётов (там же швы),
+		# у каждой панели свой тон и часть зеркально — повтор не бросается в глаза
+		var pfl := lv if lv > 0 else maxi(1, int(round((height - 0.8) / 3.0)))
+		var pfh := height / float(pfl)
+		if pfh < 2.4 or pfh > 6.0:
+			pfl = maxi(1, int(round(height / 3.0)))
+			pfh = height / float(pfl)
+		_mt(wl, M_UV)
+		var wc1 := Color(wcol.r, wcol.g, wcol.b, 1.0)
+		for k in n:
+			var a := poly[k]
+			var b := poly[(k + 1) % n]
+			var L := a.distance_to(b)
+			var bw := L / float(maxi(1, int(L / 3.2)))
+			var u0 := float((hsh + k * 7) % 37)
+			var v0 := float((hsh >> 5) % 29)
+			var vb := (top - bot) / pfh
+			var nb := v.size()
+			_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, wc1)
+			if v.size() - nb != 4:
+				continue
+			_sync()
+			var n0 := v.size() - 4
+			# снаружи a справа, b слева: u растёт от b к a
+			uv2[n0] = Vector2(u0 + L / bw, v0 + vb); uv2[n0 + 1] = Vector2(u0, v0 + vb)
+			uv2[n0 + 2] = Vector2(u0, v0); uv2[n0 + 3] = Vector2(u0 + L / bw, v0)
+	else:
+		_mt(wl, wmode)
+		for k in n:
+			var a := poly[k]
+			var b := poly[(k + 1) % n]
+			_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, wcol)
 	var pitched := (kind == 1 or (flags & 4) != 0) and height < 12.5
 	# крыша: скатная — шифер, металлочерепица или профлист; плоская — рубероид
 	var rr := (hsh >> 8) % 100
@@ -955,6 +986,47 @@ func _ppole(a: Vector3, b: Vector3, r0: float, r1: float, color: Color, sides: i
 		var d1 := u * cos(a1) + w * sin(a1)
 		_pq(a + d0 * r0, a + d1 * r0, b + d1 * r1, b + d0 * r1, color * (0.85 + 0.15 * absf(cos(a0 + 0.7))), d0 + d1)
 
+## Ствол: 6 граней с гладкими нормалями (на вид круглый), расширение у корней, кора по кругу без шва,
+## низ темнее (сырость), у побелённых — известь до ~1 м с рваным краем. h — высота ствола, r0/r1 — радиусы.
+const BARK_M := {36: 0.8, 37: 0.6, 38: 0.7, 39: 0.6, 40: 0.7, 41: 0.9, 42: 0.8}   # метров на картинку коры по слою Z01..Z07
+func _trunk(p: Vector3, h: float, r0: float, r1: float, layer: int, sc: float, lime: bool, hsh_i: int) -> void:
+	_mt(layer, M_UV)
+	var sides := 6
+	var rs := r0 * clampf(sc, 0.5, 1.8)
+	var re := r1 * clampf(sc, 0.5, 1.8)
+	var ys: Array[float] = [-0.15, 0.32, 1.35, h]
+	var rads: Array[float] = [rs * 1.28, rs * 1.02, lerpf(rs, re, 1.35 / maxf(h, 1.4)), re]
+	var shades: Array[float] = [0.36, 0.44, 0.5, 0.5]
+	var lim: Array[float] = [1.0, 1.0, 1.0, 1.0]
+	if lime:
+		lim = [0.0, 0.0, 1.0, 1.0]
+	var m: float = BARK_M.get(layer, 0.7)
+	var tiles := maxf(1.0, round(TAU * rs / m))   # целое число картинок по кругу — без шва
+	var u0 := float(absi(hsh_i) % 13) * 0.37
+	var v0 := float(absi(hsh_i / 13) % 11) * 0.29
+	var tw := 0.9 + 0.2 * float(absi(hsh_i / 5) % 8) / 7.0
+	var base := v.size()
+	for ri in 4:
+		for k in sides + 1:
+			var an := TAU * float(k) / float(sides) + float(hsh_i % 7)
+			var d := Vector3(cos(an), 0.0, sin(an))
+			v.push_back(p + d * rads[ri] + Vector3.UP * ys[ri])
+			nrm.push_back(d)
+			var s := shades[ri] * tw
+			col.push_back(Color(s, s, s, lim[ri]))
+	_sync()
+	# u растёт против угла (так ложится «вправо» на виде снаружи), v — вниз
+	for ri in 4:
+		for k in sides + 1:
+			uv2[base + ri * (sides + 1) + k] = Vector2(u0 - tiles * float(k) / float(sides), v0 - ys[ri] / m)
+	for ri in 3:
+		for k in sides:
+			var a := base + ri * (sides + 1) + k
+			var b := a + sides + 1
+			# по часовой, если смотреть снаружи (лицевая сторона в Godot)
+			idx.push_back(a); idx.push_back(a + 1); idx.push_back(b)
+			idx.push_back(a + 1); idx.push_back(b + 1); idx.push_back(b)
+
 ## Плоская фигура: c — центр, ux/uy — оси в плоскости, лицом в сторону want.
 func _ppoly(c: Vector3, ux: Vector3, uy: Vector3, pts: PackedVector2Array, color: Color, want: Vector3) -> void:
 	var base := v.size()
@@ -1298,7 +1370,10 @@ func _panel_card(a: Vector3, b: Vector3, y0: float, y1: float, color: Color) -> 
 	for side in 2:
 		var p := a if side == 0 else b
 		var q := b if side == 0 else a
+		var nb := v.size()
 		_wall(p, q, p.y + y0, q.y + y0, p.y + y1, q.y + y1, color)
+		if v.size() - nb != 4:
+			continue
 		_sync()
 		var n0 := v.size() - 4
 		# снаружи p справа, q слева
@@ -1538,7 +1613,6 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 	var tint := 0.88 + 0.24 * float((hsh_i / 16) % 8) / 7.0
 	var rot := deg_to_rad(yaw)
 	var up := Vector3.UP
-	var bark := Color(0.5, 0.5, 0.5)
 	# кора по породе; крона пока простой формой
 	var BK: Array[int] = [CityTex.Z04, CityTex.Z01, CityTex.Z06, CityTex.Z03, CityTex.Z05, CityTex.Z04, CityTex.Z06]
 	var bl: int = BK[mini(species, 6)]
@@ -1546,25 +1620,27 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 		bl = [CityTex.Z04, CityTex.Z02, CityTex.Z07][absi(hsh_i) % 3]
 	if species == 5:
 		bl = CityTex.Z02
-	_mt(bl, M_TILE)
+	# побелка низа ствола: у дворовых, уличных и парковых деревьев примерно у половины, в лесу и в поле нет
+	var cov := CityData.cover_at_cell(_cc.x * CityData.CPC + int(floor(p.x / CityData.CELL)), _cc.y * CityData.CPC + int(floor(p.z / CityData.CELL)))
+	var lime := (cov == 0 or cov == 1 or cov == 5 or cov == 9) and (hsh_i / 7) % 100 < 55 and bl != CityTex.Z05 and bl != CityTex.Z06
 	match species:
 		1:  # пирамидальный тополь
-			_ppole(p, p + up * 3.0 * sc, 0.20, 0.14, bark, 3)
+			_trunk(p, 3.0 * sc, 0.20, 0.14, bl, sc, lime, hsh_i)
 			_crown(p + up * 9.5 * sc, 1.5 * sc, 7.5 * sc, Color(0.20, 0.36, 0.17) * tint, rot)
 		2:  # сосна
-			_ppole(p, p + up * 10.0 * sc, 0.19, 0.11, bark, 3)
+			_trunk(p, 10.0 * sc, 0.19, 0.11, bl, sc, false, hsh_i)
 			_crown(p + up * 11.0 * sc, 2.9 * sc, 2.6 * sc, Color(0.12, 0.27, 0.17) * tint, rot)
 		3:  # каштан, старое большое дерево
-			_ppole(p, p + up * 3.4 * sc, 0.32, 0.22, bark, 4)
+			_trunk(p, 3.4 * sc, 0.32, 0.22, bl, sc, lime, hsh_i)
 			_crown(p + up * 7.2 * sc, 4.4 * sc, 4.4 * sc, Color(0.17, 0.33, 0.14) * tint, rot)
 		4:  # берёза
-			_ppole(p, p + up * 5.5 * sc, 0.12, 0.08, bark, 3)
+			_trunk(p, 5.5 * sc, 0.12, 0.08, bl, sc, lime, hsh_i)
 			_crown(p + up * 8.2 * sc, 2.2 * sc, 3.6 * sc, Color(0.30, 0.46, 0.20) * tint, rot)
 		5:  # плодовое, невысокое
-			_ppole(p, p + up * 1.7 * sc, 0.10, 0.08, bark, 3)
+			_trunk(p, 1.7 * sc, 0.10, 0.08, bl, sc, lime, hsh_i)
 			_crown(p + up * 3.3 * sc, 2.0 * sc, 1.9 * sc, Color(0.24, 0.42, 0.18) * tint, rot)
 		6:  # ель
-			_ppole(p, p + up * 1.4 * sc, 0.14, 0.12, bark, 3)
+			_trunk(p, 1.4 * sc, 0.14, 0.12, bl, sc, false, hsh_i)
 			_plain()
 			var cb := v.size()
 			var cc := Color(0.10, 0.24, 0.16) * tint
@@ -1576,5 +1652,5 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 			for k in 6:
 				idx.push_back(cb); idx.push_back(cb + 1 + (k + 1) % 6); idx.push_back(cb + 1 + k)
 		_:  # липа, клён, акация
-			_ppole(p, p + up * 2.8 * sc, 0.20, 0.15, bark, 3)
+			_trunk(p, 2.8 * sc, 0.20, 0.15, bl, sc, lime, hsh_i)
 			_crown(p + up * 5.6 * sc, 3.1 * sc, 3.3 * sc, Color(0.19, 0.37, 0.16) * tint, rot)

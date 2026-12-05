@@ -98,6 +98,12 @@ func _city_material(shader_path: String) -> Material:
 		lu[i] = (m2.r + m2.g + m2.b) / 3.0
 	sm.set_shader_parameter("scales", sc)
 	sm.set_shader_parameter("lums", lu)
+	# панели домов: у каждой панели свой тон и свой кусок картинки (стыки — в швах панелей)
+	var cv := PackedFloat32Array()
+	cv.resize(56)
+	for i in [CityTex.B05, CityTex.B06]:
+		cv[i] = 2.0
+	sm.set_shader_parameter("cellvar", cv)
 	return sm
 
 func focus() -> Vector3:

@@ -30,6 +30,27 @@ LAYERS = [
     ("WIN1", "D01", 1), ("WIN2", "D01", 2), ("WIN3", "D01", 3), ("WIN4", "D01", 4), ("WIN5", "D01", 5), ("WIN6", "D01", 6),
     ("DOOR1", "D03", 1), ("DOOR2", "D03", 2), ("DOOR3", "D03", 3), ("DOOR4", "D03", 4), ("DOOR5", "D03", 5), ("DOOR6", "D03", 6),
 ]
+# правка цвета слоя при сборке листа: насыщенность (1 = как есть) и яркость.
+# Z06 сосна: Flow дал слишком оранжевую кору — у старой сосны внизу ствол серо-коричневый.
+# B06 панель с галькой: светлые пятна цемента складываются в ромбы на повторе — крупные пятна убираем
+# (крупную неровность даёт игра сама).
+ADJUST = {"Z06": {"sat": 0.55, "bri": 0.9}, "B06": {"flat": 48}}
+
+
+def flatten(im, r):
+    """Убрать крупные пятна света, оставить мелкий рисунок (плитка остаётся без шва)."""
+    import numpy as np
+    from PIL import ImageFilter
+    w, h = im.size
+    big = Image.new("RGB", (w * 3, h * 3))
+    for i in range(3):
+        for j in range(3):
+            big.paste(im, (i * w, j * h))
+    blur = big.filter(ImageFilter.GaussianBlur(r)).crop((w, h, 2 * w, 2 * h))
+    a = np.asarray(im).astype(np.float32)
+    b = np.asarray(blur).astype(np.float32) + 1.0
+    out = a / b * b.reshape(-1, 3).mean(0)
+    return Image.fromarray(np.clip(out, 0, 255).astype("uint8"))
 # шероховатость для частей наборов без своей карты ORM
 PART_ROUGH = {"D01": 0.32, "D03": 0.62}
 
@@ -114,6 +135,16 @@ def main():
             o = Image.open(os.path.join(src, m["orm"])).convert("RGB")
             ca, na = fit(c, SZ, tile), fit(n, SZ, tile)
             o = fit(o, SZ_ORM, tile)
+        if code in ADJUST:
+            from PIL import ImageEnhance
+            adj = ADJUST[code]
+            a_ch = ca.getchannel("A")
+            rgb = ca.convert("RGB")
+            if "flat" in adj:
+                rgb = flatten(rgb, adj["flat"])
+            rgb = ImageEnhance.Brightness(ImageEnhance.Color(rgb).enhance(adj.get("sat", 1.0))).enhance(adj.get("bri", 1.0))
+            ca = rgb.convert("RGBA")
+            ca.putalpha(a_ch)
         alb.paste(ca, (x * SZ, y * SZ))
         nrm.paste(na, (x * SZ, y * SZ))
         orm.paste(o, (x * SZ_ORM, y * SZ_ORM))
@@ -138,7 +169,10 @@ slices/horizontal=%d
 slices/vertical=%d
 """
     for name, pack in (("city_alb", 0), ("city_nrm", 2), ("city_orm", 1)):
-        with open(os.path.join(out_dir, name + ".webp.import"), "w") as f:
+        ip = os.path.join(out_dir, name + ".webp.import")
+        if os.path.exists(ip):   # не трогаем: Godot хранит там свой номер ресурса
+            continue
+        with open(ip, "w") as f:
             f.write(imp % (pack, COLS, ROWS))
     # код с номерами слоёв
     lines = [
