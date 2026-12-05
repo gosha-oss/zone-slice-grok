@@ -25,6 +25,10 @@
 - `player/` — герой. `ui/` — экран и карта. `autoload/` — часы, кнопки, данные города.
 - `tools/build_city.py` — пересборка города из исходной карты (исходники лежат на ПК в `03_source_assets/map`).
 - `tools/auto_test.gd` — автопроверка: `godot --path . -- --autotest=ПАПКА`.
+- `textures/city/` — текстуры города: три листа по 56 слоёв (цвет, рельеф, ORM). Листы большие и в git не лежат:
+  их собирает `tools/textures/make_city_arrays.py <папка 02_processed> .` из пакета `03_source_assets/textures/02_processed`
+  (он же пишет `world/city_tex.gd` — номера слоёв). Материал города — `world/city.gdshader` и `city_detail.gdshader`
+  (общий код в `city.gdshaderinc`). Если листов нет, город рисуется прежними цветами.
 
 ## Откуда карта
 - Карта: © участники OpenStreetMap, лицензия ODbL (openstreetmap.org/copyright).

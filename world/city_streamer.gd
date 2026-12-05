@@ -24,12 +24,13 @@ var _last_c := Vector2i(-9999, -9999)
 var _done: Array = []
 var _mutex := Mutex.new()
 var _task_ids: Array[int] = []
-var _mat: StandardMaterial3D
+var _mat: Material               # город: земля, дома, дороги (текстуры из листов)
+var _decal_mat: StandardMaterial3D
 var _water_mat: StandardMaterial3D
 var _far: MeshInstance3D
 var _far_mat: ShaderMaterial
 var _glow_mat: ShaderMaterial
-var _detail_mat: StandardMaterial3D
+var _detail_mat: Material
 var tris_detail: int = 0
 var _night := 0.0
 var _glow_on := false
@@ -38,13 +39,13 @@ var _omni_t := 0.0
 
 func _ready() -> void:
 	_target = get_node_or_null(target_path)
-	_mat = StandardMaterial3D.new()
-	_mat.vertex_color_use_as_albedo = true
-	_mat.vertex_color_is_srgb = true
-	_mat.albedo_color = Color(0.7, 0.7, 0.7)
-	_mat.roughness = 0.92
-	_detail_mat = _mat.duplicate()
-	_detail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_decal_mat = StandardMaterial3D.new()
+	_decal_mat.vertex_color_use_as_albedo = true
+	_decal_mat.vertex_color_is_srgb = true
+	_decal_mat.albedo_color = Color(0.7, 0.7, 0.7)
+	_decal_mat.roughness = 0.92
+	_mat = _city_material("res://world/city.gdshader")
+	_detail_mat = _city_material("res://world/city_detail.gdshader")
 	_water_mat = StandardMaterial3D.new()
 	_water_mat.albedo_color = ChunkBuilder.WATER_COLOR
 	_water_mat.roughness = 0.12
@@ -70,6 +71,34 @@ void fragment() {
 		_omni.append(o)
 	if CityData.ok:
 		_build_far_async()
+
+## Материал города с текстурами. Если листов текстур нет — прежний простой материал по цвету вершин.
+func _city_material(shader_path: String) -> Material:
+	var alb: TextureLayered = load("res://textures/city/city_alb.webp") if ResourceLoader.exists("res://textures/city/city_alb.webp") else null
+	var nrm: TextureLayered = load("res://textures/city/city_nrm.webp") if ResourceLoader.exists("res://textures/city/city_nrm.webp") else null
+	var orm: TextureLayered = load("res://textures/city/city_orm.webp") if ResourceLoader.exists("res://textures/city/city_orm.webp") else null
+	if alb == null or nrm == null or orm == null:
+		push_warning("Нет текстур города (textures/city): рисую цветом")
+		var m := _decal_mat.duplicate() as StandardMaterial3D
+		if shader_path.ends_with("detail.gdshader"):
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return m
+	var sm := ShaderMaterial.new()
+	sm.shader = load(shader_path)
+	sm.set_shader_parameter("alb_arr", alb)
+	sm.set_shader_parameter("nrm_arr", nrm)
+	sm.set_shader_parameter("orm_arr", orm)
+	var sc := PackedVector2Array()
+	var lu := PackedFloat32Array()
+	sc.resize(56)
+	lu.resize(56)
+	for i in 56:
+		sc[i] = CityTex.SCALES[i] if i < CityTex.SCALES.size() else Vector2.ONE
+		var m2: Color = CityTex.MEANS[i] if i < CityTex.MEANS.size() else Color(0.3, 0.3, 0.3)
+		lu[i] = (m2.r + m2.g + m2.b) / 3.0
+	sm.set_shader_parameter("scales", sc)
+	sm.set_shader_parameter("lums", lu)
+	return sm
 
 func focus() -> Vector3:
 	return _target.global_position if _target else Vector3.ZERO
@@ -167,7 +196,7 @@ func _apply_done() -> void:
 		if res.get("decals") != null:
 			var dm := MeshInstance3D.new()
 			dm.mesh = res.decals
-			dm.material_override = _mat
+			dm.material_override = _decal_mat
 			dm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			dm.visibility_range_end = decal_range
 			node.add_child(dm)

@@ -11,3 +11,6 @@ city/local_extra.json
 
 # тестовая модель машины (чужая, лицензия не проверена) — только на ПК
 vehicles/slk55/
+
+# листы текстур города: собираются tools/textures/make_city_arrays.py из 02_processed (большие)
+textures/city/*.webp

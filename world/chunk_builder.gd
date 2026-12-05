@@ -66,6 +66,31 @@ var gc := PackedColorArray()
 var gi := PackedInt32Array()
 var lamps := PackedVector3Array()   # где висят лампы (для настоящих источников света рядом с игроком)
 var _ck := ""
+# текстуры: у каждой вершины UV = (номер слоя, способ), UV2 — координаты карточки (окно, дверь, панель)
+var uv := PackedVector2Array()
+var uv2 := PackedVector2Array()
+var eu := PackedVector2Array()
+var eu2 := PackedVector2Array()
+var _cur := Vector2(255, 0)
+const M_PLAIN := 0      # просто цвет вершины
+const M_TILE := 1       # плитка; цвет вершины × 2 — множитель (0.5 = как есть)
+const M_TINT := 2       # серая плитка, цвет вершины — цвет краски по маске
+const M_CARD := 3       # карточка целиком на четырёхугольник
+const M_GROUND := 4     # земля: цвет вершины — веса травы, земли, песка, хвои
+const M_CUT := 5        # плитка с вырезом (только в мелких деталях)
+## Веса земли по типу покрытия: трава, вытоптанная земля, песок, хвоя.
+const GROUND_W: Array[Color] = [
+	Color(0.35, 0.65, 0.0, 0.0),   # 0 земля
+	Color(0.90, 0.10, 0.0, 0.0),   # 1 трава, парк
+	Color(0.30, 0.20, 0.0, 0.50),  # 2 лес
+	Color(0.0, 0.35, 0.65, 0.0),   # 3 дно воды
+	Color(0.0, 0.05, 0.95, 0.0),   # 4 песок
+	Color(0.70, 0.30, 0.0, 0.0),   # 5 жилой двор
+	Color(0.20, 0.75, 0.05, 0.0),  # 6 промзона
+	Color(0.80, 0.20, 0.0, 0.0),   # 7 поле
+	Color(0.60, 0.30, 0.0, 0.10),  # 8 кладбище
+	Color(0.30, 0.70, 0.0, 0.0),   # 9 площадка, торговля
+]
 
 static func build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var b := ChunkBuilder.new()
@@ -81,11 +106,14 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		water = _features(rec.x)
 	for q: Array in D.local_props.get(_ck, []):
 		_prop(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], int(q[5]))
+	_sync()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = v
 	arrays[Mesh.ARRAY_NORMAL] = nrm
 	arrays[Mesh.ARRAY_COLOR] = col
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -121,6 +149,8 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		ea[Mesh.ARRAY_VERTEX] = ev
 		ea[Mesh.ARRAY_NORMAL] = en
 		ea[Mesh.ARRAY_COLOR] = ec
+		ea[Mesh.ARRAY_TEX_UV] = eu
+		ea[Mesh.ARRAY_TEX_UV2] = eu2
 		ea[Mesh.ARRAY_INDEX] = ei
 		var em := ArrayMesh.new()
 		em.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ea)
@@ -141,12 +171,85 @@ static func make_shape(mesh: ArrayMesh, extra: PackedVector3Array) -> Shape3D:
 	sh.set_faces(faces)
 	return sh
 
+# ---------- текстуры ----------
+## Дописать слой и способ всем вершинам, добавленным с прошлого вызова.
+func _sync() -> void:
+	var n0 := uv.size()
+	if n0 < v.size():
+		uv.resize(v.size())
+		uv2.resize(v.size())
+		for i in range(n0, v.size()):
+			uv[i] = _cur
+			uv2[i] = Vector2.ZERO
+	var e0 := eu.size()
+	if e0 < ev.size():
+		eu.resize(ev.size())
+		eu2.resize(ev.size())
+		for i in range(e0, ev.size()):
+			eu[i] = _cur
+			eu2[i] = Vector2.ZERO
+
+## Дальше рисуем слоем layer способом mode.
+func _mt(layer: int, mode: int) -> void:
+	_sync()
+	_cur = Vector2(layer, mode)
+
+func _plain() -> void:
+	_mt(255, M_PLAIN)
+
+static func _lin(x: float) -> float:
+	return x / 12.92 if x <= 0.04045 else pow((x + 0.055) / 1.055, 2.4)
+
+## Множитель для плитки: яркость к цели (линейная), shade — небольшой разброс.
+static func _tm(layer: int, target: float, shade: float = 1.0) -> Color:
+	var m: Color = CityTex.MEANS[layer]
+	var lum := (m.r + m.g + m.b) / 3.0
+	var k := clampf(target / maxf(lum, 0.01) * shade * 0.5, 0.0, 1.0)
+	return Color(k, k, k)
+
+## Множитель, который сдвигает цвет плитки к цвету c (sRGB) на долю amount.
+static func _rc(layer: int, c: Color, amount: float, shade: float = 1.0) -> Color:
+	var m: Color = CityTex.MEANS[layer]
+	var r := lerpf(1.0, _lin(c.r) / maxf(m.r, 0.01), amount) * shade * 0.5
+	var g := lerpf(1.0, _lin(c.g) / maxf(m.g, 0.01), amount) * shade * 0.5
+	var b := lerpf(1.0, _lin(c.b) / maxf(m.b, 0.01), amount) * shade * 0.5
+	return Color(clampf(r, 0.0, 1.0), clampf(g, 0.0, 1.0), clampf(b, 0.0, 1.0))
+
+## Карточка: картинка слоя целиком на четырёхугольник, верх картинки — вверх, без зеркала снаружи.
+func _card(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, want: Vector3, layer: int) -> void:
+	_mt(layer, M_CARD)
+	_pq(a, b, c, d, color, want)
+	_sync()
+	# упакованные массивы копируются при присваивании, поэтому пишем прямо в eu2 / uv2
+	var vv := ev if _det else v
+	var n0 := vv.size() - 4
+	var nn := want.normalized()
+	var t := Vector3.UP.cross(nn)
+	t = t.normalized() if t.length_squared() > 0.000001 else Vector3.RIGHT
+	var bb := nn.cross(t)
+	var s0 := INF; var s1 := -INF; var t0 := INF; var t1 := -INF
+	for i in 4:
+		var p := vv[n0 + i]
+		s0 = minf(s0, p.dot(t)); s1 = maxf(s1, p.dot(t))
+		t0 = minf(t0, p.dot(bb)); t1 = maxf(t1, p.dot(bb))
+	for i in 4:
+		var p := vv[n0 + i]
+		var q := Vector2((p.dot(t) - s0) / maxf(s1 - s0, 0.001), (t1 - p.dot(bb)) / maxf(t1 - t0, 0.001))
+		if _det:
+			eu2[n0 + i] = q
+		else:
+			uv2[n0 + i] = q
+
+static func _h(x: float, z: float, salt: int = 0) -> int:
+	return absi((int(floor(x * 3.0)) * 73856093) ^ (int(floor(z * 3.0)) * 19349663) ^ (salt * 83492791))
+
 # ---------- земля ----------
 func _terrain(c: Vector2i) -> void:
 	var D := CityData
 	var n := D.CPC + 1
 	var i0 := c.x * D.CPC
 	var j0 := c.y * D.CPC
+	_mt(255, M_GROUND)
 	var base := v.size()
 	for j in n:
 		for i in n:
@@ -157,7 +260,7 @@ func _terrain(c: Vector2i) -> void:
 			var dx := D.h(gi + 1, gj) - D.h(gi - 1, gj)
 			var dz := D.h(gi, gj + 1) - D.h(gi, gj - 1)
 			nrm.push_back(Vector3(-dx, 2.0 * D.CELL, -dz).normalized())
-			col.push_back(COVER_COLORS[mini(D.cover_at_cell(gi, gj), COVER_COLORS.size() - 1)])
+			col.push_back(GROUND_W[mini(D.cover_at_cell(gi, gj), GROUND_W.size() - 1)])
 	for j in D.CPC:
 		for i in D.CPC:
 			var a := base + j * n + i
@@ -292,21 +395,38 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 	c = Color(c.r * shade, c.g * shade, c.b * shade)
 	var top := base_y + height
 	var bot := base_y - WALL_DOWN
+	var wm := _wall_mat(kind, (flags >> 4) & 3, Color(sr / 255.0, sg / 255.0, sb / 255.0), sr + sg + sb > 0, height, hsh, shade)
+	var wl: int = wm[0]
+	var wmode: int = wm[1]
+	var wcol: Color = wm[2]
+	_mt(wl, wmode)
 	for k in n:
 		var a := poly[k]
 		var b := poly[(k + 1) % n]
-		_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, c)
+		_wall(Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), bot, bot, top, top, wcol)
 	var pitched := (kind == 1 or (flags & 4) != 0) and height < 12.5
-	if pitched and n == 4 and _hip_roof(poly, top, ROOF_COLORS[(hsh >> 8) % ROOF_COLORS.size()]):
+	# крыша: скатная — шифер, металлочерепица или профлист; плоская — рубероид
+	var rr := (hsh >> 8) % 100
+	var rcol: Color = ROOF_COLORS[(hsh >> 8) % ROOF_COLORS.size()]
+	if not pitched:
+		_mt(CityTex.V04, M_TILE)
+		rcol = Color(0.5, 0.5, 0.5) * shade
+	elif rr < 45:
+		_mt(CityTex.V01, M_TILE)
+		rcol = Color(0.5, 0.5, 0.5) * shade
+	elif rr < 80:
+		_mt(CityTex.V02, M_TINT)
+	else:
+		_mt(CityTex.V03, M_TINT)
+		rcol = [Color(0.62, 0.62, 0.60), Color(0.50, 0.40, 0.34), Color(0.40, 0.46, 0.52)][rr % 3]
+	if pitched and n == 4 and _hip_roof(poly, top, rcol):
 		pass
 	else:
 		var tri := Geometry2D.triangulate_polygon(poly)
 		if tri.is_empty():
 			return
 		var base := v.size()
-		var rc := Color(c.r * 0.82, c.g * 0.82, c.b * 0.82)
-		if pitched:
-			rc = ROOF_COLORS[(hsh >> 8) % ROOF_COLORS.size()]
+		var rc := rcol
 		for k in n:
 			v.push_back(Vector3(poly[k].x, top, poly[k].y))
 			nrm.push_back(Vector3.UP)
@@ -345,7 +465,6 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 			for bit in 8:
 				if (ent >> bit) & 1 == 1:
 					bmask |= 1 << ((bit + 4) % 8)
-	var wc := Color(GLASS.r * shade, GLASS.g * shade, GLASS.b * shade)
 	var bc := Color(c.r * 0.9, c.g * 0.9, c.b * 0.9)
 	for k in n:
 		var L := lens[k]
@@ -366,9 +485,11 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 		if L > 6.0 and floors >= 2:
 			var p0 := a + nn * 0.03
 			var p1 := b2 + nn * 0.03
-			_pq(p0 - Vector3.UP * 0.2, p1 - Vector3.UP * 0.2, p1 + Vector3.UP * 0.7, p0 + Vector3.UP * 0.7, Color(c.r * 0.62, c.g * 0.62, c.b * 0.64), nn)
-			if mt == 2 or (mt == 0 and kind == 2 and floors >= 9):
-				var seam := Color(c.r * 0.74, c.g * 0.74, c.b * 0.74)
+			_mt(CityTex.B12, M_TILE)
+			_pq(p0 - Vector3.UP * 0.2, p1 - Vector3.UP * 0.2, p1 + Vector3.UP * 0.7, p0 + Vector3.UP * 0.7, Color(0.5, 0.5, 0.5) * shade, nn)
+			if wl == CityTex.B05 or wl == CityTex.B06:
+				_mt(wl, wmode)
+				var seam := wcol * 0.66
 				for fl in range(1, floors):
 					var ys := Vector3.UP * (fl * fh)
 					_pq(p0 + ys - Vector3.UP * 0.04, p1 + ys - Vector3.UP * 0.04, p1 + ys + Vector3.UP * 0.04, p0 + ys + Vector3.UP * 0.04, seam, nn)
@@ -382,10 +503,89 @@ func _building(poly: PackedVector2Array, base_y: float, height: float, kind: int
 				var pos := a + along * ((q + 0.5) * L / float(bays))
 				# первый этаж: окно почти в плоскости стены, чтобы дверь и козырёк подъезда его закрывали
 				var w0 := pos + nn * (0.012 if fl == 0 else 0.05) + Vector3.UP * (y - base_y)
-				_pq(w0 - along * 0.7, w0 + along * 0.7, w0 + along * 0.7 + Vector3.UP * wh, w0 - along * 0.7 + Vector3.UP * wh, wc, nn)
+				var wsh := 0.42 + 0.1 * float(_h(w0.x, w0.z + y, 3) % 8) / 7.0
+				_card(w0 - along * 0.7, w0 + along * 0.7, w0 + along * 0.7 + Vector3.UP * wh, w0 - along * 0.7 + Vector3.UP * wh, Color(wsh, wsh, wsh), nn, _win_layer(kind, fl, hsh, q, k))
 				if balc and fl >= 1 and q % 2 == 0:
-					_pbox(w0 + nn * 0.5 + Vector3.UP * 0.4, along * 1.4, nn * 0.5, Vector3.UP * 0.55, bc)
+					_mt(CityTex.G01, M_TILE)
+					_pbox(w0 + nn * 0.5 + Vector3.UP * 0.4, along * 1.4, nn * 0.5, Vector3.UP * 0.55, _rc(CityTex.G01, bc, 0.4, 1.0))
+	_plain()
 	_det = was
+
+## Материал стен: [слой, способ, цвет вершины]. mt из паспорта: 1 кирпич, 2 панель, 3 штукатурка, 0 — не знаем.
+static func _wall_mat(kind: int, mt: int, pc: Color, has_pc: bool, height: float, hsh: int, shade: float) -> Array:
+	var r := hsh % 100
+	var r2 := (hsh / 100) % 100
+	if mt == 0:
+		match kind:
+			1:
+				mt = 3 if r < 55 else 1
+			2:
+				if height > 22.0:
+					mt = 2 if r < 70 else 1
+				else:
+					mt = 1 if r < 65 else (2 if r < 90 else 3)
+			3:
+				mt = 4 if (r < 35 and height < 14.0) else (2 if r < 70 else 1)
+			4:
+				mt = 1 if r < 60 else 4
+			5:
+				mt = 3 if r < 55 else (1 if r < 85 else 5)
+			6:
+				mt = 5 if r < 25 else (3 if r < 70 else 2)
+			7:
+				mt = 3
+			_:
+				mt = 3 if r < 40 else (1 if r < 80 else 2)
+	match mt:
+		1:  # кирпич: вид по цвету из паспорта, иначе по жребию
+			var L := CityTex.B02
+			if has_pc:
+				var lum := (pc.r + pc.g + pc.b) / 3.0
+				if pc.r - pc.b > 0.18 and pc.r > pc.g + 0.08:
+					L = CityTex.B01
+				elif pc.r > 0.55 and pc.g > 0.45 and pc.b < pc.g - 0.1:
+					L = CityTex.B03
+				elif lum < 0.35:
+					L = CityTex.B04
+				return [L, M_TILE, _rc(L, pc, 0.3, shade)]
+			if kind == 4:
+				L = CityTex.B04 if r2 < 45 else CityTex.B02
+			elif r2 < 45:
+				L = CityTex.B02
+			elif r2 < 80:
+				L = CityTex.B01
+			elif r2 < 90:
+				L = CityTex.B03
+			else:
+				L = CityTex.B04
+			return [L, M_TILE, Color(0.5, 0.5, 0.5) * shade]
+		2:  # панель
+			var L := CityTex.B05 if r2 < 50 else CityTex.B06
+			var tc := pc if has_pc else Color(0.74, 0.75, 0.76)
+			return [L, M_TILE, _rc(L, tc, 0.55, shade)]
+		4:  # профлист на складах и сараях
+			var pal: Array[Color] = [Color(0.75, 0.76, 0.78), Color(0.55, 0.62, 0.70), Color(0.62, 0.66, 0.60), Color(0.72, 0.70, 0.64)]
+			return [CityTex.B10, M_TINT, pal[r2 % 4] * shade]
+		5:  # плитка на фасаде
+			return [CityTex.B07, M_TILE, Color(0.5, 0.5, 0.5) * shade]
+		_:  # штукатурка, цвет из паспорта или из обычной для города гаммы
+			var pal: Array[Color] = [Color(0.86, 0.80, 0.66), Color(0.90, 0.86, 0.70), Color(0.84, 0.76, 0.72), Color(0.78, 0.82, 0.74), Color(0.86, 0.86, 0.84), Color(0.82, 0.72, 0.56)]
+			var tc := pc if has_pc else pal[r2 % pal.size()]
+			if kind == 7 and not has_pc:
+				tc = pal[1] if r2 < 50 else pal[4]
+			return [CityTex.B08 if r2 % 3 != 0 else CityTex.B09, M_TINT, tc * shade]
+
+## Какое окно: у каждого дома своя доля пластиковых, на первом этаже бывают решётки, на заводах — стеклоблоки.
+static func _win_layer(kind: int, fl: int, hsh: int, q: int, side: int) -> int:
+	var r := _h(float(q * 7 + side * 131), float(hsh % 9973 + fl * 17), 5) % 100
+	if kind == 3:
+		return CityTex.WIN6 if r < 55 else (CityTex.WIN1 if r < 80 else CityTex.WIN3)
+	if fl == 0 and r < 20 and kind != 6:
+		return CityTex.WIN5
+	var plast := 30 + (hsh % 45)
+	if r < plast:
+		return CityTex.WIN3 if r % 5 != 0 else CityTex.WIN4
+	return CityTex.WIN1 if r % 3 != 0 else CityTex.WIN2
 
 ## Вальмовая крыша на четырёхугольном доме. Возвращает false, если контур не подходит.
 func _hip_roof(poly: PackedVector2Array, top: float, rc: Color) -> bool:
@@ -442,6 +642,7 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 	var n := pts.size()
 	if n < 2:
 		return
+	_plain()
 	var c := ROAD_COLORS[mini(cls, ROAD_COLORS.size() - 1)]
 	if cls == 7:
 		_rails(pts)
@@ -457,6 +658,29 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 		# у каждой улицы свой оттенок асфальта
 		var sh := 0.92 + 0.16 * float((int(pts[0].x * 3.0) * 73856093 ^ int(pts[0].z * 3.0) * 19349663) & 0xFF) / 255.0
 		c = Color(c.r * sh, c.g * sh, c.b * sh)
+	# покрытие: асфальт трёх видов, грунт, плитка, бетон, щебень под рельсами
+	var hr := _h(pts[0].x, pts[0].z, cls) % 100
+	var sh2 := 0.9 + 0.2 * float(hr % 10) / 9.0
+	var L := CityTex.A01
+	var target := 0.13
+	if cls == 7:
+		L = CityTex.A05; target = 0.16
+	elif surf == 1:
+		L = CityTex.A08 if cls == 6 and hr < 50 else CityTex.A07; target = 0.24
+	elif surf == 2:
+		L = CityTex.A09; target = 0.26
+	elif cls == 4:
+		L = CityTex.A04; target = 0.17
+	elif cls == 6:
+		L = CityTex.A07 if hr < 60 else CityTex.A08; target = 0.24
+	elif cls <= 1:
+		L = CityTex.A01 if hr < 50 else CityTex.A03; target = 0.11
+	elif cls == 2:
+		L = CityTex.A02 if hr < 60 else CityTex.A01; target = 0.12
+	else:
+		L = CityTex.A02; target = 0.13
+	_mt(L, M_TILE)
+	c = _tm(L, target, sh2)
 	var hw := width * 0.5
 	var skirt := cls <= 3 or (flags & 1) != 0
 	var base := v.size()
@@ -490,7 +714,7 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
 		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
 	if skirt:
-		var sc := Color(c.r * 0.8, c.g * 0.8, c.b * 0.8)
+		var sc := c * 0.8
 		for k in n - 1:
 			var a := sides[k * 2]
 			var a2 := sides[k * 2 + 2]
@@ -564,28 +788,53 @@ func _curb(pts: PackedVector3Array) -> void:
 		return
 	var offs: Array[float] = [0.0, 0.17, 0.36, 1.05]
 	var ups: Array[float] = [0.0, 0.13, 0.13, -0.30]
-	var cols: Array[Color] = [CURB_COLOR, CURB_COLOR, CURB_COLOR * 1.06, VERGE_COLOR]
+	# сам бордюр — бетон; полоса за ним — земля с травой (отдельные вершины, чтобы не смешивать материалы)
+	_mt(CityTex.G01, M_TILE)
+	var cc := _tm(CityTex.G01, 0.30, 1.0)
 	var base := v.size()
 	for k in n:
 		var r := -_left(pts, k)
-		for m in 4:
+		for m in 3:
 			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
 			nrm.push_back(Vector3.UP)
-			col.push_back(cols[m] if m < 3 else VERGE_COLOR)
+			col.push_back(cc if m < 2 else cc * 1.06)
 	for k in n - 1:
-		for m in 3:
-			var a := base + k * 4 + m
-			# a = ближе к дороге, a+1 = дальше; следующий ряд +4
-			idx.push_back(a); idx.push_back(a + 4); idx.push_back(a + 1)
-			idx.push_back(a + 1); idx.push_back(a + 4); idx.push_back(a + 5)
-		var o := v[base + k * 4 + 3]
-		var o2 := v[base + k * 4 + 7]
-		_wall(o2, o, o2.y - 1.2, o.y - 1.2, o2.y, o.y, VERGE_COLOR * 0.85)
+		for m in 2:
+			var a := base + k * 3 + m
+			# a = ближе к дороге, a+1 = дальше; следующий ряд +3
+			idx.push_back(a); idx.push_back(a + 3); idx.push_back(a + 1)
+			idx.push_back(a + 1); idx.push_back(a + 3); idx.push_back(a + 4)
 	# торцы: закрываем профиль с обеих сторон
-	for e: int in [base, base + (n - 1) * 4]:
-		for t: Array in [[0, 1, 2], [0, 2, 3]]:
-			idx.push_back(e + t[0]); idx.push_back(e + t[1]); idx.push_back(e + t[2])
-			idx.push_back(e + t[0]); idx.push_back(e + t[2]); idx.push_back(e + t[1])
+	for e: int in [base, base + (n - 1) * 3]:
+		idx.push_back(e); idx.push_back(e + 1); idx.push_back(e + 2)
+		idx.push_back(e); idx.push_back(e + 2); idx.push_back(e + 1)
+	_mt(255, M_GROUND)
+	var vb := v.size()
+	for k in n:
+		var r := -_left(pts, k)
+		for m in [2, 3]:
+			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
+			nrm.push_back(Vector3.UP)
+			col.push_back(GROUND_W[5])
+	for k in n - 1:
+		var a := vb + k * 2
+		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
+		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
+	for k: int in [0, n - 1]:
+		var r := -_left(pts, k)
+		var e := v.size()
+		for m in [0, 2, 3]:
+			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
+			nrm.push_back(Vector3.UP)
+			col.push_back(GROUND_W[5])
+		idx.push_back(e); idx.push_back(e + 1); idx.push_back(e + 2)
+		idx.push_back(e); idx.push_back(e + 2); idx.push_back(e + 1)
+	_mt(CityTex.A11, M_TILE)
+	for k in n - 1:
+		var o := v[vb + k * 2 + 1]
+		var o2 := v[vb + k * 2 + 3]
+		_wall(o2, o, o2.y - 1.2, o.y - 1.2, o2.y, o.y, Color(0.42, 0.42, 0.42))
+	_plain()
 
 ## Наклейка на дороге. yaw — направление дороги в градусах, slope — уклон вдоль неё.
 func _decal(dtype: int, c: Vector3, yaw: float, slope: float, a: float, b: float) -> void:
@@ -736,6 +985,7 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 	var r := Vector3(f.z, 0.0, -f.x)
 	var up := Vector3.UP
 	p.y -= 0.15
+	_plain()
 	match ptype:
 		1:  # фонарь
 			if pvar == 1:   # парковый
@@ -751,7 +1001,9 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 				_lamp_glow(tip + f * 0.25 - up * 0.10, p.y + 0.15, 14.0, 0.62, int(p.x * 0.05) + int(p.z * 0.05))
 		2:  # столб ЛЭП
 			var top := p + up * 8.6
-			_pbox(p + up * 4.3, r * 0.11, up * 4.3, f * 0.11, Color(0.56, 0.55, 0.52))
+			_mt(CityTex.G01, M_TILE)
+			_pbox(p + up * 4.3, r * 0.11, up * 4.3, f * 0.11, _tm(CityTex.G01, 0.32))
+			_plain()
 			_pbox(top - up * 0.5, r * 0.05, up * 0.05, f * 0.75, METAL_DARK * 2.0)
 			if pvar == 1:
 				_pbox(top - up * 1.2, r * 0.05, up * 0.05, f * 0.55, METAL_DARK * 2.0)
@@ -829,8 +1081,10 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 			_pbox(p + up * 0.3 - f * 0.5, r * 1.4, up * 0.3, f * 0.03, frame)
 		7:  # лавка
 			var wood := Color(0.46, 0.34, 0.21)
-			_pbox(p + up * 0.58, r * 0.85, up * 0.03, f * 0.22, wood)
-			_pbox(p + up * 0.88 - f * 0.22, r * 0.85, up * 0.16, f * 0.025, wood)
+			_mt(CityTex.G08, M_TILE)
+			_pbox(p + up * 0.58, r * 0.85, up * 0.03, f * 0.22, _rc(CityTex.G08, wood, 0.6))
+			_pbox(p + up * 0.88 - f * 0.22, r * 0.85, up * 0.16, f * 0.025, _rc(CityTex.G08, wood, 0.6))
+			_plain()
 			for s: float in [-1.0, 1.0]:
 				_pbox(p + up * 0.36 + r * 0.7 * s, r * 0.03, up * 0.36, f * 0.2, METAL_DARK * 1.5)
 		8:  # урна; вид 1 — зелёный бак на колёсах у ворот
@@ -853,11 +1107,14 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 			_pq(p + up * 1.5 - f * 0.75 - r * 0.35, p + up * 1.5 - f * 0.75 + r * 0.35, p + up * 0.15 + f * 1.9 + r * 0.35, p + up * 0.15 + f * 1.9 - r * 0.35, Color(0.70, 0.72, 0.74), up + f * 0.5)
 			_pq(p + up * 1.5 - f * 0.75 - r * 0.35, p + up * 1.5 - f * 0.75 + r * 0.35, p + up * 0.15 + f * 1.9 + r * 0.35, p + up * 0.15 + f * 1.9 - r * 0.35, pc, -up - f * 0.5)
 		11:  # песочница
-			var wood := Color(0.62, 0.45, 0.20)
+			var wood := _rc(CityTex.G08, Color(0.62, 0.45, 0.20), 0.5)
+			_mt(CityTex.G08, M_TILE)
 			for s: float in [-1.0, 1.0]:
 				_pbox(p + up * 0.22 + r * 1.5 * s, r * 0.05, up * 0.14, f * 1.5, wood)
 				_pbox(p + up * 0.22 + f * 1.5 * s, r * 1.5, up * 0.14, f * 0.05, wood)
-			_pq(p + up * 0.26 - r * 1.45 - f * 1.45, p + up * 0.26 + r * 1.45 - f * 1.45, p + up * 0.26 + r * 1.45 + f * 1.45, p + up * 0.26 - r * 1.45 + f * 1.45, Color(0.76, 0.68, 0.48), up)
+			_mt(CityTex.A06, M_TILE)
+			_pq(p + up * 0.26 - r * 1.45 - f * 1.45, p + up * 0.26 + r * 1.45 - f * 1.45, p + up * 0.26 + r * 1.45 + f * 1.45, p + up * 0.26 - r * 1.45 + f * 1.45, _tm(CityTex.A06, 0.40), up)
+			_plain()
 		12:  # турники
 			var pc := Color(0.20, 0.42, 0.26)
 			var hs: Array[float] = [2.3, 1.8, 1.3]
@@ -879,29 +1136,35 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 			_ppoly(p - f * 0.15 + up * 3.05, r, f, _ngon(8, 0.23), Color(0.85, 0.35, 0.10), up)
 			_ppoly(p - f * 0.15 + up * 3.05, r, f, _ngon(8, 0.23), Color(0.85, 0.35, 0.10), -up)
 		15:  # мусорные контейнеры у бетонной стенки
-			var wallc := Color(0.56, 0.56, 0.54)
+			var wallc := _tm(CityTex.G01, 0.30)
+			_mt(CityTex.G01, M_TILE)
 			_pbox(p + up * 0.9 - f * 0.9, r * 2.3, up * 0.9, f * 0.06, wallc)
 			_pbox(p + up * 0.9 - r * 2.3, r * 0.06, up * 0.9, f * 0.9, wallc)
 			_pbox(p + up * 0.9 + r * 2.3, r * 0.06, up * 0.9, f * 0.9, wallc)
+			_mt(CityTex.G05, M_TILE)
 			var bins: Array[Color] = [Color(0.15, 0.32, 0.20), Color(0.18, 0.26, 0.40), Color(0.34, 0.35, 0.36)]
 			for k in 3:
-				var bc: Color = bins[(k + pvar) % 3]
+				var bc: Color = _rc(CityTex.G05, bins[(k + pvar) % 3], 0.85)
 				_pbox(p + up * 0.62 + r * (k - 1.0) * 1.4 - f * 0.2, r * 0.6, up * 0.55, f * 0.42, bc)
 				_pbox(p + up * 1.21 + r * (k - 1.0) * 1.4 - f * 0.2, r * 0.63, up * 0.04, f * 0.45, bc * 0.75)
 		16:  # бетонный блок
-			_pbox(p + up * 0.42, r * 0.9, up * 0.30, f * 0.30, Color(0.60, 0.60, 0.58) if pvar == 0 else Color(0.72, 0.70, 0.66))
+			_mt(CityTex.G01, M_TILE)
+			_pbox(p + up * 0.42, r * 0.9, up * 0.30, f * 0.30, _tm(CityTex.G01, 0.30 if pvar == 0 else 0.42))
 		17:  # столбик
 			_ppole(p, p + up * 0.95, 0.07, 0.06, Color(0.30, 0.31, 0.32), 4)
 		20:  # дерево
 			_tree(p, pvar, yaw)
 		21:  # подъезд многоэтажки: дверь, крыльцо, козырёк, боковая стенка, лампа
 			var dc: Color = [Color(0.30, 0.31, 0.33), Color(0.36, 0.22, 0.15), Color(0.16, 0.30, 0.22)][pvar % 3]
-			var conc := Color(0.62, 0.62, 0.60)
+			var conc := _tm(CityTex.G01, 0.34)
 			_pbox(p + up * 1.22 + f * 0.03, r * 0.55, up * 1.05, f * 0.04, dc)
+			_card(p + f * 0.071 - r * 0.55 + up * 0.17, p + f * 0.071 + r * 0.55 + up * 0.17, p + f * 0.071 + r * 0.55 + up * 2.27, p + f * 0.071 - r * 0.55 + up * 2.27, Color(0.5, 0.5, 0.5), f, CityTex.DOOR1)
+			_mt(CityTex.G01, M_TILE)
 			_pbox(p + up * 1.22 + f * 0.02, r * 0.68, up * 1.18, f * 0.02, conc * 0.8)
 			_pbox(p + up * 0.14 + f * 0.8, r * 1.35, up * 0.14, f * 0.8, conc)
 			_pbox(p + up * 2.62 + f * 0.85, r * 1.5, up * 0.07, f * 0.85, conc * 0.95)
 			_pbox(p + up * 1.4 - r * 1.38 + f * 0.8, r * 0.07, up * 1.2, f * 0.8, conc * 0.9)
+			_plain()
 			_ppole(p + r * 1.36 + f * 1.5 + up * 0.25, p + r * 1.36 + f * 1.5 + up * 2.56, 0.045, 0.045, METAL_DARK * 1.6, 4)
 			_glow_quad(p + up * 2.46 + f * 0.5, r * 0.12, f * 0.12, Color(1.0, 0.82, 0.55))
 			_glow_pool(p + f * 1.2 + up * 0.36, 3.2, Color(1.0, 0.80, 0.52) * 0.30)
@@ -909,24 +1172,39 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 			_det = true
 			var dc: Color = [Color(0.36, 0.22, 0.15), Color(0.80, 0.80, 0.77), Color(0.22, 0.26, 0.34), Color(0.20, 0.34, 0.24)][pvar % 4]
 			_pbox(p + up * 1.2 + f * 0.03, r * 0.45, up * 1.0, f * 0.03, dc)
-			_pbox(p + up * 0.2 + f * 0.5, r * 0.75, up * 0.15, f * 0.5, Color(0.58, 0.58, 0.56))
+			_card(p + f * 0.062 - r * 0.45 + up * 0.2, p + f * 0.062 + r * 0.45 + up * 0.2, p + f * 0.062 + r * 0.45 + up * 2.2, p + f * 0.062 - r * 0.45 + up * 2.2, Color(0.5, 0.5, 0.5), f, CityTex.DOOR2 if pvar % 3 != 2 else CityTex.DOOR1)
+			_mt(CityTex.G01, M_TILE)
+			_pbox(p + up * 0.2 + f * 0.5, r * 0.75, up * 0.15, f * 0.5, _tm(CityTex.G01, 0.32))
+			_plain()
 			_pq(p + up * 2.45 - r * 0.85, p + up * 2.45 + r * 0.85, p + up * 2.2 + r * 0.85 + f * 0.9, p + up * 2.2 - r * 0.85 + f * 0.9, dc * 0.7, up)
 			_det = false
 		23:  # вход в магазин или учреждение: стеклянные двери, ступени, козырёк
 			var cc: Color = [Color(0.20, 0.30, 0.52), Color(0.50, 0.14, 0.13), Color(0.16, 0.38, 0.24), Color(0.30, 0.31, 0.33)][pvar % 4]
-			var conc := Color(0.64, 0.64, 0.62)
+			var conc := _tm(CityTex.G01, 0.36)
 			_pbox(p + up * 1.3 + f * 0.03, r * 0.95, up * 1.15, f * 0.04, Color(0.16, 0.22, 0.28))
-			_pbox(p + up * 1.3 + f * 0.05, r * 0.03, up * 1.15, f * 0.04, Color(0.75, 0.76, 0.78))
 			_pbox(p + up * 1.3 + f * 0.02, r * 1.1, up * 1.3, f * 0.02, Color(0.75, 0.76, 0.78))
+			for s: float in [-1.0, 1.0]:
+				var o := r * 0.47 * s
+				_card(p + f * 0.072 + o - r * 0.47 + up * 0.15, p + f * 0.072 + o + r * 0.47 + up * 0.15, p + f * 0.072 + o + r * 0.47 + up * 2.45, p + f * 0.072 + o - r * 0.47 + up * 2.45, Color(0.5, 0.5, 0.5), f, CityTex.DOOR3)
+			_mt(CityTex.G01, M_TILE)
 			_pbox(p + up * 0.22 + f * 0.9, r * 1.7, up * 0.14, f * 0.9, conc)
 			_pbox(p + up * 0.07 + f * 1.05, r * 2.0, up * 0.10, f * 1.25, conc * 0.93)
+			_plain()
 			_pbox(p + up * 2.95 + f * 0.9, r * 1.9, up * 0.09, f * 0.95, cc)
 		24:  # гаражные ворота
 			_det = true
 			var gc_: Color = [Color(0.40, 0.25, 0.18), Color(0.20, 0.34, 0.24), Color(0.42, 0.43, 0.44), Color(0.36, 0.24, 0.17), Color(0.22, 0.30, 0.42)][pvar % 5]
-			_pq(p + f * 0.03 - r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 2.15, p + f * 0.03 - r * 1.2 + up * 2.15, gc_, f)
-			_pq(p + f * 0.05 - r * 0.02 + up * 0.15, p + f * 0.05 + r * 0.02 + up * 0.15, p + f * 0.05 + r * 0.02 + up * 2.15, p + f * 0.05 - r * 0.02 + up * 2.15, gc_ * 0.55, f)
-			_pq(p + f * 0.05 - r * 1.26 + up * 2.15, p + f * 0.05 + r * 1.26 + up * 2.15, p + f * 0.05 + r * 1.26 + up * 2.27, p + f * 0.05 - r * 1.26 + up * 2.27, gc_ * 0.6, f)
+			var hg := _h(p.x, p.z, 24) % 100
+			if hg < 25:
+				_card(p + f * 0.03 - r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 2.27, p + f * 0.03 - r * 1.2 + up * 2.27, Color(0.5, 0.5, 0.5), f, CityTex.DOOR4)
+			else:
+				var gl := CityTex.G05 if hg < 70 else CityTex.G07
+				_mt(gl, M_TILE)
+				var gcol := _rc(gl, gc_, 0.85 if gl == CityTex.G05 else 0.2)
+				_pq(p + f * 0.03 - r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 0.15, p + f * 0.03 + r * 1.2 + up * 2.15, p + f * 0.03 - r * 1.2 + up * 2.15, gcol, f)
+				_pq(p + f * 0.05 - r * 0.02 + up * 0.15, p + f * 0.05 + r * 0.02 + up * 0.15, p + f * 0.05 + r * 0.02 + up * 2.15, p + f * 0.05 - r * 0.02 + up * 2.15, gcol * 0.55, f)
+				_pq(p + f * 0.05 - r * 1.26 + up * 2.15, p + f * 0.05 + r * 1.26 + up * 2.15, p + f * 0.05 + r * 1.26 + up * 2.27, p + f * 0.05 - r * 1.26 + up * 2.27, gcol * 0.6, f)
+			_plain()
 			_det = false
 		25:  # клумба из покрышек
 			_det = true
@@ -1014,6 +1292,19 @@ func _panel(a: Vector3, b: Vector3, y0: float, y1: float, color: Color) -> void:
 	_wall(a, b, a.y + y0, b.y + y0, a.y + y1, b.y + y1, color)
 	_wall(b, a, b.y + y0, a.y + y0, b.y + y1, a.y + y1, color)
 
+## Стенка-карточка с двух сторон: картинка целиком на пролёт, низ картинки — на уровне земли.
+func _panel_card(a: Vector3, b: Vector3, y0: float, y1: float, color: Color) -> void:
+	var vb := (y1 - y0) / maxf(y1 - maxf(y0, 0.0), 0.01)   # низ картинки — у земли, ниже — повтор (не видно)
+	for side in 2:
+		var p := a if side == 0 else b
+		var q := b if side == 0 else a
+		_wall(p, q, p.y + y0, q.y + y0, p.y + y1, q.y + y1, color)
+		_sync()
+		var n0 := v.size() - 4
+		# снаружи p справа, q слева
+		uv2[n0] = Vector2(1.0, vb); uv2[n0 + 1] = Vector2(0.0, vb)
+		uv2[n0 + 2] = Vector2(0.0, 0.0); uv2[n0 + 3] = Vector2(1.0, 0.0)
+
 ## Тонкая полоса (перекладина, проволока), видна с двух сторон.
 func _strip(a: Vector3, b: Vector3, y0: float, y1: float, color: Color) -> void:
 	var d := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
@@ -1055,32 +1346,48 @@ func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 		return
 	var seed_i := int(pts[0].x * 7.0) + int(pts[0].z * 13.0)
 	var shade := 0.92 + 0.12 * float(seed_i & 7) / 7.0
+	_plain()
 	match ftype:
-		1:  # бетонные плиты
+		1:  # бетонные плиты: каждая плита — картинка панели с узором
 			var st := _stations(pts, 2.5)
-			var c := CONCRETE_COLORS[fvar % 3] * shade
+			var c := _rc(CityTex.G02, CONCRETE_COLORS[fvar % 3], 0.35, shade)
+			_mt(CityTex.G02, M_CARD)
 			for k in range(1, st.size()):
-				_panel(st[k - 1], st[k], -0.5, h, c * (1.0 if k % 2 == 0 else 0.93))
-				_panel(st[k - 1], st[k], h, h + 0.0, c)
+				_panel_card(st[k - 1], st[k], -0.5, h, c * (1.0 if k % 2 == 0 else 0.95))
+			_plain()
 		2, 7:  # профнастил или кирпич со столбами
 			var st := _stations(pts, 3.0)
 			var c: Color = (PROF_COLORS[fvar % 5] if ftype == 2 else BRICK_COLORS[fvar % 3]) * shade
 			var metal := ftype == 2 and fvar == 3
-			var pc: Color = METAL_DARK * 1.6 if metal else (BRICK_COLORS[absi(fvar + seed_i) % 3] * 0.9 if ftype == 2 else c * 0.85)
+			var BL: Array[int] = [CityTex.B01, CityTex.B02, CityTex.B03]
+			if ftype == 2:
+				_mt(CityTex.G03, M_TINT)
+			else:
+				_mt(BL[fvar % 3], M_TILE)
+				c = Color(0.5, 0.5, 0.5) * shade
 			for k in range(1, st.size()):
 				_panel(st[k - 1], st[k], -0.5, h, c)
 			_det = true
+			var pl: int = BL[absi(fvar + seed_i) % 3] if ftype == 2 else BL[fvar % 3]
+			if metal:
+				_plain()
+			else:
+				_mt(pl, M_TILE)
+			var pc: Color = METAL_DARK * 1.6 if metal else Color(0.46, 0.46, 0.46)
 			for k in st.size():
 				_post(st[k], 0.05 if metal else 0.20, h + 0.14, pc, _dir_at(st, k))
+			_plain()
 			_det = false
-		3:  # штакетник
+		3:  # штакетник (пока сплошной: старые доски)
 			var st := _stations(pts, 2.5)
-			var c := WOOD_COLORS[fvar % 3] * shade
+			var c := _rc(CityTex.G08, WOOD_COLORS[fvar % 3], 0.5, shade)
+			_mt(CityTex.G08, M_TILE)
 			for k in range(1, st.size()):
 				_panel(st[k - 1], st[k], 0.08, h, c * (1.0 if k % 2 == 0 else 0.95))
 			_det = true
 			for q in st:
 				_post(q, 0.05, h + 0.08, c * 0.75)
+			_plain()
 			_det = false
 		4, 5, 9:  # сетка, прутья, низкое ограждение: видно насквозь
 			var step := 2.5 if ftype != 9 else 2.0
@@ -1105,14 +1412,10 @@ func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 				_strip(a, b, 0.12, 0.17, c)
 				if ftype == 4:
 					_strip(a, b, h * 0.5, h * 0.5 + 0.03, c)
-					# сетка: редкие косые проволоки, чтобы читалась «рабица»
-					var nd := maxi(2, int(a.distance_to(b) / 0.85))
-					for i in nd:
-						var p0 := a.lerp(b, float(i) / nd)
-						var p1 := a.lerp(b, float(i + 1) / nd)
-						var dn := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
-						var nn := Vector3(dn.z, 0.0, -dn.x)
-						_pq(p0 + Vector3(0, 0.17, 0), p0 + Vector3(0, 0.20, 0), p1 + Vector3(0, h - 0.07, 0), p1 + Vector3(0, h - 0.10, 0), c * 1.15, nn)
+					# сетка-рабица: полотно с вырезом (видно насквозь)
+					_mt(CityTex.G06, M_CUT)
+					_strip(a, b, 0.12, h - 0.05, Color(0.55, 0.55, 0.55))
+					_plain()
 				else:
 					var nb := maxi(2, int(a.distance_to(b) / 0.42))
 					var dn := (b - a) / nb
@@ -1141,12 +1444,19 @@ func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 			for q in _stations(pts, 2.0):
 				_post(q, 0.04, 0.7, c * 0.7)
 			_det = false
-		10:  # ворота с калиткой
+		10:  # ворота с калиткой: кованые (картинка) или профлист
 			var c := PROF_COLORS[fvar % 5] * 0.82
 			var a := pts[0]
 			var b := pts[pts.size() - 1]
-			for k in range(1, pts.size()):
-				_panel(pts[k - 1], pts[k], 0.06, h, c)
+			if _h(a.x, a.z, 10) % 100 < 35:
+				_mt(CityTex.DOOR5, M_CARD)
+				for k in range(1, pts.size()):
+					_panel_card(pts[k - 1], pts[k], 0.06, h, Color(0.5, 0.5, 0.5))
+			else:
+				_mt(CityTex.G03, M_TINT)
+				for k in range(1, pts.size()):
+					_panel(pts[k - 1], pts[k], 0.06, h, c)
+			_plain()
 			var gd := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
 			_post(a, 0.09, h + 0.18, METAL_DARK * 1.4, gd)
 			_post(b, 0.09, h + 0.18, METAL_DARK * 1.4, gd)
@@ -1168,14 +1478,18 @@ func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 				for q in _stations(pts, 6.0):
 					_ppole(q - Vector3(0.0, 0.2, 0.0), q + uph, 0.025, 0.025, Color(0.40, 0.40, 0.40), 3)
 			_det = false
-		_:  # стена, подпорная стена
-			var c := BARRIER_COLOR * shade
+		_:  # стена, подпорная стена: бетон или старый кирпич
+			var wl := CityTex.G01 if _h(pts[0].x, pts[0].z, 11) % 100 < 65 else CityTex.B04
+			_mt(wl, M_TILE)
+			var c := _tm(wl, 0.28 if wl == CityTex.G01 else 0.12, shade)
 			for k in range(1, pts.size()):
 				_panel(pts[k - 1], pts[k], -0.5, h, c)
+			_plain()
 
 # ---------- деревья (пока простыми формами) ----------
 ## Крона-«капля»: верхушка, два кольца и низ. Нормали наружу, верх светлее.
 func _crown(c: Vector3, rx: float, ry: float, color: Color, rot: float) -> void:
+	_plain()
 	var base := v.size()
 	var rings: Array = [[0.0, 1.0], [0.72, 0.50], [1.0, -0.12], [0.55, -0.80]]
 	var shades: Array[float] = [1.18, 1.06, 0.92, 0.72]
@@ -1224,25 +1538,34 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 	var tint := 0.88 + 0.24 * float((hsh_i / 16) % 8) / 7.0
 	var rot := deg_to_rad(yaw)
 	var up := Vector3.UP
-	var bark := Color(0.26, 0.20, 0.15)
+	var bark := Color(0.5, 0.5, 0.5)
+	# кора по породе; крона пока простой формой
+	var BK: Array[int] = [CityTex.Z04, CityTex.Z01, CityTex.Z06, CityTex.Z03, CityTex.Z05, CityTex.Z04, CityTex.Z06]
+	var bl: int = BK[mini(species, 6)]
+	if species == 0 or species > 6:
+		bl = [CityTex.Z04, CityTex.Z02, CityTex.Z07][absi(hsh_i) % 3]
+	if species == 5:
+		bl = CityTex.Z02
+	_mt(bl, M_TILE)
 	match species:
 		1:  # пирамидальный тополь
 			_ppole(p, p + up * 3.0 * sc, 0.20, 0.14, bark, 3)
 			_crown(p + up * 9.5 * sc, 1.5 * sc, 7.5 * sc, Color(0.20, 0.36, 0.17) * tint, rot)
 		2:  # сосна
-			_ppole(p, p + up * 10.0 * sc, 0.19, 0.11, Color(0.45, 0.27, 0.16), 3)
+			_ppole(p, p + up * 10.0 * sc, 0.19, 0.11, bark, 3)
 			_crown(p + up * 11.0 * sc, 2.9 * sc, 2.6 * sc, Color(0.12, 0.27, 0.17) * tint, rot)
 		3:  # каштан, старое большое дерево
 			_ppole(p, p + up * 3.4 * sc, 0.32, 0.22, bark, 4)
 			_crown(p + up * 7.2 * sc, 4.4 * sc, 4.4 * sc, Color(0.17, 0.33, 0.14) * tint, rot)
 		4:  # берёза
-			_ppole(p, p + up * 5.5 * sc, 0.12, 0.08, Color(0.82, 0.82, 0.78), 3)
+			_ppole(p, p + up * 5.5 * sc, 0.12, 0.08, bark, 3)
 			_crown(p + up * 8.2 * sc, 2.2 * sc, 3.6 * sc, Color(0.30, 0.46, 0.20) * tint, rot)
 		5:  # плодовое, невысокое
 			_ppole(p, p + up * 1.7 * sc, 0.10, 0.08, bark, 3)
 			_crown(p + up * 3.3 * sc, 2.0 * sc, 1.9 * sc, Color(0.24, 0.42, 0.18) * tint, rot)
 		6:  # ель
 			_ppole(p, p + up * 1.4 * sc, 0.14, 0.12, bark, 3)
+			_plain()
 			var cb := v.size()
 			var cc := Color(0.10, 0.24, 0.16) * tint
 			v.push_back(p + up * 9.5 * sc); nrm.push_back(up); col.push_back(cc * 1.15)
