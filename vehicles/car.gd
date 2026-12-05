@@ -8,6 +8,7 @@ extends VehicleBody3D
 
 const MODEL_SLK := "res://vehicles/slk55/slk55.glb"
 const MODEL_VAZ := "res://vehicles/vaz2107/vaz2107.glb"
+static var model_failed := false   # модель Мерседеса не загрузилась (например, не хватило памяти) — берём «семёрку»
 
 # --- подвеска (одинаковая) ---
 const REST := 0.20             # длина пружины без нагрузки, м
@@ -44,7 +45,7 @@ var cab_size := Vector3(1.40, 0.52, 2.05)
 var cab_pos := Vector3(0, 1.17, -0.15)
 
 func _pick_profile() -> void:
-	if ResourceLoader.exists(MODEL_SLK):
+	if ResourceLoader.exists(MODEL_SLK) and not model_failed:
 		model_path = MODEL_SLK
 		wheel_center = {"wheel_fl": Vector3(0.769, 0.321, 1.213), "wheel_fr": Vector3(-0.769, 0.321, 1.213),
 			"wheel_rl": Vector3(0.772, 0.316, -1.213), "wheel_rr": Vector3(-0.772, 0.316, -1.213)}
@@ -144,8 +145,8 @@ func _build_wheels() -> void:
 		_wheels.append(w)
 
 func _build_visual() -> void:
-	if ResourceLoader.exists(model_path):
-		var scn: PackedScene = load(model_path)
+	var scn: PackedScene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else null
+	if scn:
 		var inst := scn.instantiate()
 		add_child(inst)
 		# колёса модели переносим в узлы колёс физики, чтобы крутились и поворачивались

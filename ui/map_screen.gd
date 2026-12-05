@@ -12,8 +12,6 @@ var _font: Font
 func setup(player: CharacterBody3D, city: Node3D) -> void:
 	_player = player
 	_city = city
-	if ResourceLoader.exists("res://city/map.png"):
-		_tex = load("res://city/map.png")
 	_font = ThemeDB.fallback_font
 
 func toggle() -> void:
@@ -21,6 +19,8 @@ func toggle() -> void:
 	_player.input_enabled = not visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if visible else Input.MOUSE_MODE_CAPTURED
 	if visible:
+		if _tex == null and ResourceLoader.exists("res://city/map.png"):
+			_tex = load("res://city/map.png")      # большая картинка — грузим только когда карту открыли
 		_center = Vector2(_player.global_position.x, _player.global_position.z)
 		_zoom = 4.0
 	queue_redraw()

@@ -25,11 +25,26 @@ func _wait_city(timeout: float = 90.0) -> void:
 	for _i in 6:
 		await get_tree().process_frame
 
+## Сколько памяти занято (для поиска вылетов на слабой видеокарте).
+func mem_line() -> String:
+	var mb := 1.0 / 1048576.0
+	var rss := ""
+	if FileAccess.file_exists("/proc/self/status"):      # только на Linux: сколько процесс реально занял
+		for l in FileAccess.get_file_as_string("/proc/self/status").split("\n"):
+			if l.begins_with("VmRSS") or l.begins_with("VmHWM"):
+				rss += " " + l.replace("\t", " ").replace("  ", " ")
+	return rss + " · память ОЗУ %.0f МБ · видео %.0f МБ (текстуры %.0f, буферы %.0f)" % [
+		Performance.get_monitor(Performance.MEMORY_STATIC) * mb,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) * mb,
+		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) * mb,
+		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) * mb]
+
 func _shot(name_: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out_dir.path_join(name_ + ".png"))
 	print("[autotest] снимок ", name_, " кадров/с ", Engine.get_frames_per_second(), " квадратов ", main.city.loaded.size(), " треуг ", main.city.tris_total, " деталей ", main.city.tris_detail, " нарисовано ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	print("[autotest] ", mem_line())
 
 func _goto(x: float, z: float, up: float, yaw_deg: float, pitch_deg: float, hour: float, fly: bool) -> void:
 	var p: CharacterBody3D = main.player
@@ -52,6 +67,7 @@ func _check(cond: bool, text: String) -> void:
 func _only_shots(spec: String) -> void:
 	GameClock.paused = true
 	await _wait_city()
+	print("[autotest] город готов: ", mem_line())
 	var k := 0
 	for part in spec.split(";", false):
 		var f := part.split_floats(",")
@@ -71,9 +87,11 @@ func _drive(spec: String) -> void:
 	await _goto(f[0], f[1], 1.2, 70.0, 0.0, 13.0, false)
 	for _i in 120:
 		await get_tree().physics_frame
+	print("[autotest] до машины: ", mem_line())
 	main.spawn_car_near_player()
 	for _i in 60:
 		await get_tree().physics_frame
+	print("[autotest] после машины: ", mem_line())
 	var car: VehicleBody3D = main.car
 	car.contact_monitor = true
 	car.max_contacts_reported = 8
@@ -143,6 +161,7 @@ func _run() -> void:
 	var p: CharacterBody3D = main.player
 	await _wait_city()
 	_check(main.city.is_ready, "город построен вокруг героя")
+	print("[autotest] город готов: ", mem_line())
 	var home := CityData.place("home")
 	# 1. ходьба: 4 секунды вперёд
 	p.frozen = false

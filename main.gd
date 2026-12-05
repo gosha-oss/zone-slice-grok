@@ -39,7 +39,31 @@ func _on_city_ready() -> void:
 	# машина рядом с героем (ждём, пока у ближних квадратов появится физика)
 	for i in 90:
 		await get_tree().physics_frame
+	await _load_car_model()
 	spawn_car_near_player()
+
+var _car_scene: Resource = null   # держим загруженную модель, чтобы машина взяла её из памяти, а не грузила второй раз
+
+## Модель машины тяжёлая (десятки текстур). Грузим её в фоне и только когда город вокруг уже достроен,
+## чтобы не складывать пик памяти города и машины. Не загрузилась — машина будет с простым кузовом.
+func _load_car_model() -> void:
+	var t := 0.0
+	while t < 20.0 and not (city.queue.is_empty() and city.pending.is_empty()):
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	var path: String = CarScript.MODEL_SLK
+	if not ResourceLoader.exists(path):
+		return
+	if ResourceLoader.load_threaded_request(path) != OK:
+		CarScript.model_failed = true
+		return
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+		_car_scene = ResourceLoader.load_threaded_get(path)
+	if _car_scene == null:
+		CarScript.model_failed = true
+		push_warning("Модель машины не загрузилась — ставлю простой кузов")
 
 ## Поставить машину на свободное место у героя: земля под колёсами, не на крыше и не в стене.
 func spawn_car_near_player() -> void:
