@@ -2,9 +2,9 @@
 # Тень считается вместе со зданием Обласної ради (если оно открыто в сцене): у фасада земля темнее.
 import bpy, os, time
 
-ROOT = r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"
-SRC = os.path.join(ROOT, r"03_source_assets\blender\pilot")
-GODOT = os.path.join(ROOT, r"02_godot\world\pilot")
+ROOT = os.environ.get("GAME_ROOT") or r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"   # в облаке — GAME_ROOT
+SRC = os.path.join(ROOT, "03_source_assets", "blender", "pilot")
+GODOT = os.path.join(ROOT, "02_godot", "world", "pilot")
 exec(compile(open(os.path.join(SRC, "oblrada_post.py"), encoding="utf-8").read(), "oblrada_post", "exec"), globals())
 
 def export_square():

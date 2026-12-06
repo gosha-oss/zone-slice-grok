@@ -4,8 +4,8 @@
 import bpy, bmesh, math, random, os
 from mathutils import Vector, Matrix
 
-ROOT = r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"
-GODOT = os.path.join(ROOT, r"02_godot\world\pilot")
+ROOT = os.environ.get("GAME_ROOT") or r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"   # в облаке — GAME_ROOT
+GODOT = os.path.join(ROOT, "02_godot", "world", "pilot")
 R = random.Random(1707)
 
 def tube(bm, pts, radii, uvl, nseg=8, mat=0):

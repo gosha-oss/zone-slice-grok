@@ -1,9 +1,9 @@
 # Обласна рада — после сборки: UV2, запечка AO (Cycles, один рендер), сохранение, экспорт glb для Godot.
 import bpy, time, os
 
-ROOT = r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"
-SRC = os.path.join(ROOT, r"03_source_assets\blender\pilot")
-GODOT = os.path.join(ROOT, r"02_godot\world\pilot")
+ROOT = os.environ.get("GAME_ROOT") or r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"   # в облаке — GAME_ROOT
+SRC = os.path.join(ROOT, "03_source_assets", "blender", "pilot")
+GODOT = os.path.join(ROOT, "02_godot", "world", "pilot")
 
 def uv2(ob, min_area=0.12):
     """UV2 для запечённой тени: только крупные грани (стены, откосы, колонны, карнизы).

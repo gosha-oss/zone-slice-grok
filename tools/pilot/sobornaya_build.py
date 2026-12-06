@@ -10,8 +10,8 @@ import bpy, bmesh, math, random, json, os
 from mathutils import Vector
 
 RND = random.Random(1951)
-ROOT = r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"
-SRC = os.path.join(ROOT, r"03_source_assets\blender\pilot")
+ROOT = os.environ.get("GAME_ROOT") or r"E:\AI_Workspace\01_PROJECTS\Active\Games\Game_01_UNTITLED"   # в облаке — GAME_ROOT
+SRC = os.path.join(ROOT, "03_source_assets", "blender", "pilot")
 LV = json.load(open(os.path.join(SRC, "sobornaya_levels.json"), encoding="utf-8"))
 
 S0, S1 = LV["s0"], LV["s1"]          # края площади вдоль фасада
@@ -108,23 +108,29 @@ def top_grid(mb, s0, s1, d0, d1, zf, mat, step=0.75, grime=True):
             gg = [grime_at(a, b) for a, b in q] if grime else None
             mb.face(pts, mat, g=gg, up=(0, 0, 1))
 
-def skirt(mb, a, b, za_top, zb_top, z_bot, mat, out, step=0.75):
-    """вертикальная стенка от края a→b вниз до z_bot, лицом в сторону out (s, d)"""
+def skirt(mb, a, b, za_top, zb_top, z_bot, mat, out, step=0.75, zf=None):
+    """вертикальная стенка от края a→b вниз до z_bot, лицом в сторону out (s, d).
+    zf — высота верха в каждой точке края (без неё верх идёт прямой от za_top к zb_top:
+    на длинном крае с перепадом посередине стенка торчала над мощением — бордюр бульвара 06.12)."""
     L = math.hypot(b[0] - a[0], b[1] - a[1]); n = max(1, int(math.ceil(L / step)))
     for k in range(n):
         t0 = k / n; t1 = (k + 1) / n
         p0 = (a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0); p1 = (a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1)
-        z0 = za_top + (zb_top - za_top) * t0; z1 = za_top + (zb_top - za_top) * t1
+        if zf is not None:
+            z0 = zf(*p0); z1 = zf(*p1)
+        else:
+            z0 = za_top + (zb_top - za_top) * t0; z1 = za_top + (zb_top - za_top) * t1
         mb.face([P(p0[0], p0[1], z_bot), P(p1[0], p1[1], z_bot), P(p1[0], p1[1], z1), P(p0[0], p0[1], z0)], mat,
                 up=(out[0], -out[1], 0))
 
 def block(mb, s0, s1, d0, d1, zf, mat, step=0.75, z_bot=-1.6, sides=(1, 1, 1, 1), grime=True):
     """зона: верх + стенки по краям (стенки уходят под землю, видна только часть над соседом)"""
     top_grid(mb, s0, s1, d0, d1, zf, mat, step, grime)
-    if sides[0]: skirt(mb, (s0, d0), (s1, d0), zf(s0, d0), zf(s1, d0), z_bot, mat, (0, -1), step)
-    if sides[1]: skirt(mb, (s1, d0), (s1, d1), zf(s1, d0), zf(s1, d1), z_bot, mat, (1, 0), step)
-    if sides[2]: skirt(mb, (s1, d1), (s0, d1), zf(s1, d1), zf(s0, d1), z_bot, mat, (0, 1), step)
-    if sides[3]: skirt(mb, (s0, d1), (s0, d0), zf(s0, d1), zf(s0, d0), z_bot, mat, (-1, 0), step)
+    # стенки идут по тем же точкам, что и сетка верха (шаг step), и берут высоту верха в каждой точке
+    if sides[0]: skirt(mb, (s0, d0), (s1, d0), 0, 0, z_bot, mat, (0, -1), step, zf)
+    if sides[1]: skirt(mb, (s1, d0), (s1, d1), 0, 0, z_bot, mat, (1, 0), step, zf)
+    if sides[2]: skirt(mb, (s1, d1), (s0, d1), 0, 0, z_bot, mat, (0, 1), step, zf)
+    if sides[3]: skirt(mb, (s0, d1), (s0, d0), 0, 0, z_bot, mat, (-1, 0), step, zf)
 
 def stair(mb, s0, s1, d0, d1, z_top, rise, n, mat):
     """марш из n ступеней вниз по d от z_top; подступенки — стенки ступеней"""
