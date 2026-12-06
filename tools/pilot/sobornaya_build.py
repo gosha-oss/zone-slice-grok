@@ -151,6 +151,10 @@ CURBS = [  # левый газон (буква L): верх, правый кра
 LAWN_IN = [(0.6 + BW, 41.7 - BW, D_ST + BW, 34.1 - BW), (0.6 + BW, 23.6 - BW, 34.1 - BW, 61.9 - BW),
            (57.9 + BW, 99.1 - BW, D_ST + BW, 34.0 - BW), (76.1 + BW, 99.1 - BW, 34.0 - BW, 61.6 - BW)]
 FOUNT = [(32.9, 43.4), (66.8, 43.35)]
+BEDS = [(4.0, 20.0, 26.2, 29.8), (24.0, 39.5, 26.2, 29.0), (3.0, 7.0, 36.0, 58.0), (13.0, 21.0, 40.0, 44.0),
+        (60.0, 75.5, 26.2, 29.0), (79.5, 95.5, 26.2, 29.8), (92.5, 96.5, 36.0, 58.0), (78.5, 86.5, 47.0, 51.0)]
+BED_EXP = 0.45
+BED_RINGS = [(1.0, 0.0), (0.86, 0.08), (0.0, 0.13)]
 BENCHES = [(23.6, 38.5, 1), (23.6, 44.0, 1), (23.6, 49.5, 1), (23.6, 55.0, 1), (28.5, 34.1, 2), (36.0, 34.1, 2),
            (76.1, 38.5, 3), (76.1, 44.0, 3), (76.1, 49.5, 3), (76.1, 55.0, 3), (63.5, 34.0, 2), (71.0, 34.0, 2)]
 BINS = [(23.9, 41.2), (23.9, 52.2), (76.0 - 0.3, 41.2), (75.8, 52.2), (40.5, 34.6), (59.5, 34.5), (75.5, 70.5), (83.0, 70.5), (24.0, 70.6)]
@@ -197,8 +201,6 @@ def build():
     for (a0, a1, b0, b1) in LAWN_IN:
         top_grid(gr, a0, a1, b0, b1, lambda s, d: z_lawn(d), "sq_lawn", step=1.5, grime=False)
     # клумбы (бегонии) — на газонах, приподнятые
-    BEDS = [(4.0, 20.0, 26.2, 29.8), (24.0, 39.5, 26.2, 29.0), (3.0, 7.0, 36.0, 58.0), (13.0, 21.0, 40.0, 44.0),
-            (60.0, 75.5, 26.2, 29.0), (79.5, 95.5, 26.2, 29.8), (92.5, 96.5, 36.0, 58.0), (78.5, 86.5, 47.0, 51.0)]
     for (a0, a1, b0, b1) in BEDS:
         flowerbed(gr, a0, a1, b0, b1)
     # 7. марши у дороги: A и B, площадка между ними
@@ -233,7 +235,7 @@ def z_here(s, d):
 def flowerbed(mb, a0, a1, b0, b1):
     """клумба: овал, приподнят над газоном на 8–13 см, края скруглены"""
     cs, cd = (a0 + a1) / 2, (b0 + b1) / 2; rs, rd = (a1 - a0) / 2, (b1 - b0) / 2
-    n = 28; rings = [(1.0, 0.0), (0.86, 0.08), (0.0, 0.13)]
+    n = 28; rings = BED_RINGS
     pts = []
     for (k, h) in rings:
         ring = []
@@ -241,7 +243,7 @@ def flowerbed(mb, a0, a1, b0, b1):
             a = 2 * math.pi * i / n
             # «суперэллипс» — клумбы в городе почти прямоугольные со скруглёнными углами
             c, s_ = math.cos(a), math.sin(a)
-            x = rs * k * math.copysign(abs(c) ** 0.45, c); y = rd * k * math.copysign(abs(s_) ** 0.45, s_)
+            x = rs * k * math.copysign(abs(c) ** BED_EXP, c); y = rd * k * math.copysign(abs(s_) ** BED_EXP, s_)
             ring.append(P(cs + x, cd + y, z_lawn(cd + y) + 0.004 + h))
         pts.append(ring)
     for r in range(len(rings) - 1):
@@ -418,6 +420,16 @@ def to_object(mb, coll, mat_cache):
     ob = bpy.data.objects.new(mb.name, me); coll.objects.link(ob)
     return ob
 
+def export_green():
+    """Газоны и клумбы для игры (живая трава и кустики бегонии ставятся в Godot по этим формам)."""
+    path = os.path.join(ROOT, "02_godot", "world", "pilot", "sobornaya_green.json")
+    out = {"lawns": [list(r) for r in LAWN_IN], "beds": [list(r) for r in BEDS], "bed_exp": BED_EXP,
+           "bed_rings": [list(r) for r in BED_RINGS],
+           "lawn_z": {"z0": Z_ST + 0.06, "z1": Z_F + 0.24, "d0": D_ST, "d1": D_LW}}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(out, open(path, "w", encoding="utf-8"), indent=1)
+    return path
+
 def run():
     coll = bpy.data.collections.get("Sobornaya")
     if coll:
@@ -427,6 +439,7 @@ def run():
     gr, pr = build()
     cache = {}
     a = to_object(gr, coll, cache); b = to_object(pr, coll, cache)
+    export_green()
     return {"ground_faces": len(a.data.polygons), "props_faces": len(b.data.polygons),
             "levels": {"strip": Z_ST, "landing": Z_L1, "plaza": Z_P, "front": Z_F}}
 

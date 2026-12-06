@@ -271,37 +271,47 @@ func _walk_surface(inst: Node3D, path: String) -> void:
 	body.add_child(cs)
 	inst.add_child(body)
 
-## Молодые липы на газонах площади: одна модель, у каждого дерева свой поворот и рост.
+## Молодые липы на газонах площади: три варианта (tools/trees/tree_build.py), у каждого дерева свой поворот и рост.
+## В модели две ступени: вблизи (до 32 м) каждый лист отдельно, дальше — облегчённая (крупнее и реже листья, без тонких побегов).
+const LOD_NEAR := 32.0
+const LOD_FAR := 260.0
 func _plant_trees(o: Vector2, u: Vector2, n: Vector2, y: float) -> void:
-	var p := "res://world/pilot/linden_young.glb"
-	if not ResourceLoader.exists(p):
+	var scns: Array[PackedScene] = []
+	for k in 3:
+		var p := "res://world/trees/linden_young_%d.glb" % (k + 1)
+		if ResourceLoader.exists(p):
+			scns.append(load(p))
+	if scns.is_empty():
 		return
-	var scn: PackedScene = load(p)
 	var leaf_m := ShaderMaterial.new()
-	leaf_m.shader = _leaves
-	leaf_m.set_shader_parameter("leaf", _tex("leaf_linden.png"))
-	leaf_m.set_shader_parameter("tint", Vector3(0.80, 0.90, 0.72))      # летняя липа темнее молодой ветки на фото
-	var bark_m := StandardMaterial3D.new()
-	bark_m.albedo_texture = _tex("bark_linden_alb.jpg")
-	bark_m.normal_enabled = true
-	bark_m.normal_texture = _tex("bark_linden_nrm.png")
-	bark_m.albedo_color = Color(0.82, 0.80, 0.76)
-	bark_m.roughness = 0.9
-	bark_m.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	leaf_m.shader = load("res://world/trees/tree_leaves.gdshader")
+	leaf_m.set_shader_parameter("atlas", _tex("leaf_linden_atlas.png"))
+	leaf_m.set_shader_parameter("tint", Vector3(0.86, 0.94, 0.66))
+	var bark_m := ShaderMaterial.new()
+	bark_m.shader = load("res://world/trees/tree_bark.gdshader")
+	bark_m.set_shader_parameter("bark_alb", _tex("bark_linden_alb.jpg"))
+	bark_m.set_shader_parameter("bark_nrm", _tex("bark_linden_nrm.png"))
+	bark_m.set_shader_parameter("tint", Vector3(0.86, 0.76, 0.64))
 	var k := 0
 	for t: Array in TREES:
 		var w := o + u * float(t[0]) + n * float(t[1])
-		var tr := scn.instantiate() as Node3D
+		var tr := scns[(k * 7 + 1) % scns.size()].instantiate() as Node3D
 		var yaw := float(k) * 2.39996
-		var sc := 0.9 + 0.22 * fposmod(float(k) * 0.618, 1.0)
+		var sc := 0.88 + 0.20 * fposmod(float(k) * 0.618, 1.0)
 		tr.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc, sc)), Vector3(w.x, y + float(t[2]) - 0.03, w.y))
 		tr.name = "linden_%d" % k
 		add_child(tr)
 		for mi: MeshInstance3D in tr.find_children("*", "MeshInstance3D", true, false):
+			var far := mi.name.ends_with("_lod1")
+			mi.visibility_range_begin = LOD_NEAR if far else 0.0
+			mi.visibility_range_end = LOD_FAR if far else LOD_NEAR
+			mi.visibility_range_begin_margin = 3.0 if far else 0.0
+			mi.visibility_range_end_margin = 0.0 if far else 3.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			for si in mi.mesh.get_surface_count():
 				var src := mi.mesh.surface_get_material(si)
 				var nm := src.resource_name if src else ""
-				mi.set_surface_override_material(si, leaf_m if nm == "tree_leaf" else bark_m)
+				mi.set_surface_override_material(si, leaf_m if nm.begins_with("tree_leaf") else bark_m)
 		k += 1
 
 func _process(_delta: float) -> void:
@@ -361,6 +371,10 @@ func _place(b: Dictionary) -> void:
 		_walk_surface(inst, str(b["walk"]))
 	if str(b["name"]) == "sobornaya":
 		_plant_trees(o, u, n, y)
+		var green := PilotGreen.new()
+		green.name = "green"
+		add_child(green)
+		green.setup(o, u, n, y, "res://world/pilot/sobornaya_green.json")
 		var pts := PackedVector3Array()
 		for l: Array in LAMPS:
 			var w := o + u * float(l[0]) + n * float(l[1])
