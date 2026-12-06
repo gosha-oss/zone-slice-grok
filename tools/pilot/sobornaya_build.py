@@ -154,7 +154,9 @@ FOUNT = [(32.9, 43.4), (66.8, 43.35)]
 BEDS = [(4.0, 20.0, 26.2, 29.8), (24.0, 39.5, 26.2, 29.0), (3.0, 7.0, 36.0, 58.0), (13.0, 21.0, 40.0, 44.0),
         (60.0, 75.5, 26.2, 29.0), (79.5, 95.5, 26.2, 29.8), (92.5, 96.5, 36.0, 58.0), (78.5, 86.5, 47.0, 51.0)]
 BED_EXP = 0.45
-BED_RINGS = [(1.0, 0.0), (0.86, 0.08), (0.0, 0.13)]
+# кольца клумбы: (отступ внутрь от края газона, м; высота над газоном, м). Край газона подрезан лопатой:
+# стенка дёрна вниз на 4 см, канавка ~8 см, дальше земля поднимается к середине холмиком.
+BED_RINGS = [(0.0, 0.0), (0.02, -0.04), (0.10, -0.035), (0.18, 0.01), (0.40, 0.075), (None, 0.12)]
 BENCHES = [(23.6, 38.5, 1), (23.6, 44.0, 1), (23.6, 49.5, 1), (23.6, 55.0, 1), (28.5, 34.1, 2), (36.0, 34.1, 2),
            (76.1, 38.5, 3), (76.1, 44.0, 3), (76.1, 49.5, 3), (76.1, 55.0, 3), (63.5, 34.0, 2), (71.0, 34.0, 2)]
 BINS = [(23.9, 41.2), (23.9, 52.2), (76.0 - 0.3, 41.2), (75.8, 52.2), (40.5, 34.6), (59.5, 34.5), (75.5, 70.5), (83.0, 70.5), (24.0, 70.6)]
@@ -235,22 +237,26 @@ def z_here(s, d):
 def flowerbed(mb, a0, a1, b0, b1):
     """клумба: овал, приподнят над газоном на 8–13 см, края скруглены"""
     cs, cd = (a0 + a1) / 2, (b0 + b1) / 2; rs, rd = (a1 - a0) / 2, (b1 - b0) / 2
-    n = 28; rings = BED_RINGS
+    n = 56; rings = BED_RINGS
     pts = []
-    for (k, h) in rings:
+    for (off, h) in rings:
         ring = []
         for i in range(n):
             a = 2 * math.pi * i / n
-            # «суперэллипс» — клумбы в городе почти прямоугольные со скруглёнными углами
+            # «суперэллипс» — клумбы в городе почти прямоугольные со скруглёнными углами;
+            # внутренние кольца — тот же контур, уменьшенный на отступ (одинаково по всему краю)
             c, s_ = math.cos(a), math.sin(a)
-            x = rs * k * math.copysign(abs(c) ** BED_EXP, c); y = rd * k * math.copysign(abs(s_) ** BED_EXP, s_)
+            if off is None:
+                x = y = 0.0
+            else:
+                x = (rs - off) * math.copysign(abs(c) ** BED_EXP, c); y = (rd - off) * math.copysign(abs(s_) ** BED_EXP, s_)
             ring.append(P(cs + x, cd + y, z_lawn(cd + y) + 0.004 + h))
         pts.append(ring)
     for r in range(len(rings) - 1):
         A, B = pts[r], pts[r + 1]
         for i in range(n):
             j = (i + 1) % n
-            if rings[r + 1][0] == 0.0:
+            if rings[r + 1][0] is None:
                 mb.face([A[i], A[j], B[0]], "sq_flowers", up=(0, 0, 1))
             else:
                 mb.face([A[i], A[j], B[j], B[i]], "sq_flowers", up=(0, 0, 1))
@@ -424,7 +430,7 @@ def export_green():
     """Газоны и клумбы для игры (живая трава и кустики бегонии ставятся в Godot по этим формам)."""
     path = os.path.join(ROOT, "02_godot", "world", "pilot", "sobornaya_green.json")
     out = {"lawns": [list(r) for r in LAWN_IN], "beds": [list(r) for r in BEDS], "bed_exp": BED_EXP,
-           "bed_rings": [list(r) for r in BED_RINGS],
+           "bed_rings_m": [[r[0] if r[0] is not None else -1.0, r[1]] for r in BED_RINGS],
            "lawn_z": {"z0": Z_ST + 0.06, "z1": Z_F + 0.24, "d0": D_ST, "d1": D_LW}}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(out, open(path, "w", encoding="utf-8"), indent=1)

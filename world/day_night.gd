@@ -6,6 +6,8 @@ const DECLINATION := 21.0    # наклон солнца: лето, середи
 
 ## Рабочий свет для оценки материалов (F9 — по кругу): 0 — по часам, 1 — ясный полдень, 2 — пасмурно, 3 — вечер.
 ## Не финальный свет: только чтобы одинаково сравнивать текстуры. Из командной строки: --light=N.
+const FOG_DAY := 0.0006       # дымка: на 300 м ≈ 15 %, как в летний день в городе
+const SUN_DAY := 1.5          # солнце в ясный день в 5–8 раз сильнее света неба — тени заметные, не «серые»
 const LOOK_NAMES := ["Свет: по часам", "Рабочий свет: ясный полдень", "Рабочий свет: пасмурно", "Рабочий свет: вечер"]
 var look := 0
 
@@ -22,19 +24,36 @@ func _ready() -> void:
 	sky.sky_material = _sky
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# «как на фото» (06.12): рассеянный свет от неба (сверху голубее, у горизонта светлее — днём), мягкие тени,
+	# контактная тень в углах и в траве, лёгкая дымка вдали, плёночная кривая AgX, спокойнее цвет, зерно.
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.3
 	env.ssao_enabled = true
-	env.ssao_radius = 2.0
-	env.ssao_intensity = 1.5
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.0
+	env.ssao_power = 1.5
+	env.ssao_detail = 0.8
+	env.ssao_light_affect = 0.25        # контактная тень видна и на солнце
+	env.glow_enabled = true             # лёгкое свечение ярких мест (небо, блики)
+	env.glow_intensity = 0.35
+	env.glow_strength = 0.9
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.1
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.05
 	env.fog_enabled = true
-	env.fog_density = 0.00022
-	env.fog_aerial_perspective = 0.7
+	env.fog_density = FOG_DAY
+	env.fog_aerial_perspective = 0.85
 	env.fog_sky_affect = 0.35
+	env.fog_sun_scatter = 0.12          # к солнцу дымка теплее и светлее
 	env_node.environment = env
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 260.0
+	sun.light_angular_distance = 0.6    # солнце не точка: тень у ствола резкая, дальше от него — мягче
+	_add_film()
 	moon.shadow_enabled = false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--light="):
@@ -69,11 +88,11 @@ func _apply() -> void:
 	var to_sun := _dir_from(ea.x, ea.y)
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP if absf(to_sun.y) < 0.99 else Vector3.RIGHT)
 	sun.shadow_enabled = true
-	env_node.environment.fog_density = 0.00022
+	env_node.environment.fog_density = FOG_DAY
 	var el_deg := rad_to_deg(ea.x)
 	var day := smoothstep(-6.0, 8.0, el_deg)          # 0 ночь .. 1 день
 	var golden := 1.0 - smoothstep(0.0, 25.0, absf(el_deg))
-	sun.light_energy = 1.0 * smoothstep(-2.0, 10.0, el_deg)
+	sun.light_energy = SUN_DAY * smoothstep(-2.0, 10.0, el_deg)
 	sun.light_color = Color(1.0, 0.96, 0.9).lerp(Color(1.0, 0.62, 0.38), golden)
 	sun.visible = sun.light_energy > 0.01
 	# луна напротив солнца
@@ -97,7 +116,8 @@ func _apply() -> void:
 	var env := env_node.environment
 	env.fog_light_color = hor
 	env.ambient_light_color = Color(0.13, 0.17, 0.30).lerp(Color(0.72, 0.78, 0.88), day)
-	env.ambient_light_energy = lerpf(0.9, 0.45, day)
+	env.ambient_light_sky_contribution = 0.85 * day       # днём рассеянный свет от неба, ночью — ровный тёмный
+	env.ambient_light_energy = lerpf(0.9, 0.65, day)
 	env.background_energy_multiplier = lerpf(0.6, 1.0, day)
 
 ## Постоянный свет для проверки материалов — не зависит от часов.
@@ -105,10 +125,10 @@ func _apply_look() -> void:
 	var env := env_node.environment
 	moon.visible = false
 	var el := 62.0; var az := 15.0           # ясный полдень июля: солнце высоко, чуть к западу
-	var sun_e := 1.0; var sun_c := Color(1.0, 0.96, 0.9)
+	var sun_e := SUN_DAY; var sun_c := Color(1.0, 0.96, 0.9)
 	var top := Color(0.30, 0.46, 0.72); var hor := Color(0.66, 0.74, 0.82)
 	var amb := Color(0.72, 0.78, 0.88); var amb_e := 0.45
-	var fog := 0.00022
+	var fog := FOG_DAY
 	var shadows := true
 	match look:
 		2:   # пасмурно: ровный рассеянный свет, мягкие слабые тени, серое небо
@@ -116,14 +136,14 @@ func _apply_look() -> void:
 			sun_e = 0.18; sun_c = Color(0.92, 0.94, 0.98)
 			top = Color(0.56, 0.58, 0.61); hor = Color(0.70, 0.71, 0.72)
 			amb = Color(0.78, 0.80, 0.83); amb_e = 1.05
-			fog = 0.00045
+			fog = 0.0012
 			shadows = false
 		3:   # вечер: низкое солнце с северо-запада (лето, ~20:00), тёплый свет, длинные тени
 			el = 8.0; az = 115.0
 			sun_e = 0.85; sun_c = Color(1.0, 0.70, 0.46)
 			top = Color(0.26, 0.38, 0.62); hor = Color(0.93, 0.66, 0.46)
 			amb = Color(0.55, 0.55, 0.66); amb_e = 0.5
-			fog = 0.0003
+			fog = 0.0008
 	var to_sun := _dir_from(deg_to_rad(el), deg_to_rad(az))
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP)
 	sun.visible = true
@@ -137,8 +157,22 @@ func _apply_look() -> void:
 	env.fog_light_color = hor
 	env.fog_density = fog
 	env.ambient_light_color = amb
-	env.ambient_light_energy = amb_e
+	env.ambient_light_sky_contribution = 0.85
+	env.ambient_light_energy = amb_e * 1.45
 	env.background_energy_multiplier = 1.0
+
+## Плёнка поверх кадра (под интерфейсом): еле заметное зерно и затемнение к углам, как у фотокамеры.
+func _add_film() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = -1
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = load("res://world/film.gdshader")
+	r.material = m
+	cl.add_child(r)
+	add_child(cl)
 
 func is_night() -> bool:
 	if look != 0:

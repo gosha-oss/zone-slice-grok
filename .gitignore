@@ -27,3 +27,4 @@ textures/pilot/lawn_blades.png
 # карточки веток деревьев — собираются tools/trees/twig_cards.py из исходников листьев
 textures/trees/*.png
 textures/pilot/lawn_ph.jpg
+textures/pilot/sobornaya_lawn_map.png
