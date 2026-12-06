@@ -51,7 +51,8 @@ func _goto(x: float, z: float, up: float, yaw_deg: float, pitch_deg: float, hour
 	p.fly = fly
 	p.frozen = true
 	main.city.is_ready = false
-	p.teleport(Vector3(x, CityData.height_at(x, z) + up, z))
+	# в полёте «вверх» больше 20 — это высота над морем игры (для кадров у самой земли на площади)
+	p.teleport(Vector3(x, up if (fly and up > 20.0) else CityData.height_at(x, z) + up, z))
 	p.rotation.y = deg_to_rad(yaw_deg)
 	p.head.rotation.x = deg_to_rad(pitch_deg)
 	GameClock.minutes = hour * 60.0

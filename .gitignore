@@ -22,3 +22,8 @@ textures/pilot/*_orm.png
 textures/pilot/leaf_*.png
 textures/pilot/grass_tufts.png
 textures/pilot/begonia_atlas.png
+textures/pilot/weeds_atlas.png
+textures/pilot/lawn_blades.png
+# карточки веток деревьев — собираются tools/trees/twig_cards.py из исходников листьев
+textures/trees/*.png
+textures/pilot/lawn_ph.jpg

@@ -82,7 +82,7 @@ const MATS := {
 	"sq_curb_red": {"shader": "ground", "pattern": 3, "a": "granite_red", "tint_a": Color(0.95, 0.85, 0.82), "tex_m": 1.0, "rough": 0.32, "dirt": 0.3, "macro": 0.04},
 	"sq_basin": {"shader": "ground", "pattern": 3, "a": "granite", "tint_a": Color(0.45, 0.47, 0.46), "tex_m": 1.0, "rough": 0.4, "dirt": 0.2, "wet": 0.7},
 	"sq_lawn": {"shader": "ground", "pattern": 3, "a": "lawn", "tex_m": 2.4, "rough": 0.92, "nrm_k": 0.7, "macro": 0.16, "dirt": 0.15, "dirt_col": Color(0.36, 0.33, 0.20)},
-	"sq_flowers": {"shader": "ground", "pattern": 3, "a": "flowers", "tint_a": Color(1.45, 1.0, 0.95), "tex_m": 1.1, "rough": 0.75, "nrm_k": 0.9, "macro": 0.06, "dirt": 0.0},
+	"sq_flowers": {"shader": "ground", "pattern": 3, "a": "bed_soil", "tex_m": 0.7, "rough": 0.9, "nrm_k": 1.2, "macro": 0.10, "dirt": 0.0},   # земля клумбы (сверху — кустики бегонии, pilot_green.gd)
 	"sq_lamp": {"color": Color(0.86, 0.86, 0.84), "roughness": 0.42, "metallic": 0.2, "dirt_streaks": 0.15, "dirt_ground": 0.25, "dirt_ao": 0.2},
 	"sq_iron": {"color": Color(0.07, 0.07, 0.07), "roughness": 0.55, "metallic": 0.4, "dirt_streaks": 0.0, "dirt_ground": 0.1, "dirt_ao": 0.0},
 	"sq_wood": {"tex": "wood", "color": Color(0.40, 0.25, 0.13), "recolor": 1.0, "tex_meters": 1.0, "roughness": 0.6, "rough_tex": 0.4, "dirt_ao": 0.2, "dirt_streaks": 0.0},
@@ -193,6 +193,8 @@ func _material(mname: String, with_ao: bool, ao_tex: Texture2D, base_y: float) -
 		gm.rim = 0.4
 		_globes.append(gm)
 		return gm
+	if mname == "sq_lawn":
+		return PilotGreen.lawn_base_material()          # подложка объёмного газона (вдали — фото газона)
 	if MATS.has(mname) and MATS[mname].get("shader", "") == "ground":
 		return _ground_mat(MATS[mname], with_ao)
 	if mname == "flag":
