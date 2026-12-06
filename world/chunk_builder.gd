@@ -115,13 +115,20 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var D := CityData
 	_ck = "%d_%d" % [c.x, c.y]
 	_cc = c
+	_clip = PilotBuildings.chunk_touches(c)
+	_org = CityData.chunk_origin(c)
 	_terrain(c)
 	var rec := D.chunk_record(c)
 	var water: ArrayMesh = null
 	if rec.y > 0:
 		water = _features(rec.x)
 	for q: Array in D.local_props.get(_ck, []):
-		_prop(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], int(q[5]))
+		var lp := Vector3(q[1], q[3], q[2])
+		if not (_clip and _cleared(lp)):
+			_prop(int(q[0]), lp, q[4], int(q[5]))
+	if _clip:
+		for q: Array in PilotBuildings.props_for_chunk(c):
+			_prop(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], int(q[5]))
 	_sync()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -134,6 +141,8 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	for q: Array in D.local_decals.get(_ck, []):
+		if _clip and _cleared(Vector3(q[1], 0.0, q[2])):
+			continue
 		_decal(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], q[5], q[6], q[7])
 	var out := {"mesh": mesh, "water": water, "tris": (idx.size() + di.size()) / 3, "decals": null}
 	if not dv.is_empty():
@@ -186,6 +195,57 @@ static func make_shape(mesh: ArrayMesh, extra: PackedVector3Array) -> Shape3D:
 	var sh := ConcavePolygonShape3D.new()
 	sh.set_faces(faces)
 	return sh
+
+# ---------- площади пилота ----------
+## Квадрат задевает площадь пилота: внутри неё свои дорожки, газоны и фонари не строим (там модель).
+var _clip := false
+var _org := Vector3.ZERO
+
+func _cleared(local: Vector3) -> bool:
+	return PilotBuildings.clears(_org.x + local.x, _org.z + local.z)
+
+## Куски ломаной вне площадей: отрезок, который входит в площадь, обрезается точно по её краю.
+func _outside_runs(pts: PackedVector3Array) -> Array:
+	var runs := []
+	var cur := PackedVector3Array()
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		var ia := _cleared(a)
+		var ib := _cleared(b)
+		if ia and ib:
+			if cur.size() >= 2:
+				runs.append(cur)
+			cur = PackedVector3Array()
+			continue
+		if not ia and not ib:
+			if cur.is_empty():
+				cur.append(a)
+			cur.append(b)
+			continue
+		# край площади между a и b — делением пополам
+		var lo := 0.0
+		var hi := 1.0
+		for _i in 10:
+			var mid := (lo + hi) * 0.5
+			if _cleared(a.lerp(b, mid)) == ia:
+				lo = mid
+			else:
+				hi = mid
+		var e := a.lerp(b, (lo + hi) * 0.5)
+		if ia:
+			if cur.size() >= 2:
+				runs.append(cur)
+			cur = PackedVector3Array([e, b])
+		else:
+			if cur.is_empty():
+				cur.append(a)
+			cur.append(e)
+			runs.append(cur)
+			cur = PackedVector3Array()
+	if cur.size() >= 2:
+		runs.append(cur)
+	return runs
 
 # ---------- текстуры ----------
 ## Дописать слой и способ всем вершинам, добавленным с прошлого вызова.
@@ -305,6 +365,9 @@ func _features(p: int) -> ArrayMesh:
 				var xb := i1 * CityData.CELL
 				var za := j * CityData.CELL
 				var zb := za + CityData.CELL
+				if _clip and _cleared(Vector3((xa + xb) * 0.5, 0.0, (za + zb) * 0.5)):
+					i = i1
+					continue
 				wv.push_back(Vector3(xa, wy, za)); wv.push_back(Vector3(xb, wy, za)); wv.push_back(Vector3(xa, wy, zb))
 				wv.push_back(Vector3(xb, wy, za)); wv.push_back(Vector3(xb, wy, zb)); wv.push_back(Vector3(xa, wy, zb))
 				i = i1
@@ -347,7 +410,11 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			pts[k] = Vector3(g.decode_s16(p) * U, g.decode_s16(p + 4) * 0.01, g.decode_s16(p + 2) * U)
 			p += 6
-		_road(pts, width, cls, flags, surf)
+		if _clip:
+			for run: PackedVector3Array in _outside_runs(pts):
+				_road(run, width, cls, flags, surf)
+		else:
+			_road(pts, width, cls, flags, surf)
 	# заборы и стены
 	var nbar := g.decode_u16(p); p += 2
 	for _w in nbar:
@@ -361,7 +428,11 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			fpts[k] = Vector3(g.decode_s16(p) * U, g.decode_s16(p + 4) * 0.01, g.decode_s16(p + 2) * U)
 			p += 6
-		_fence(fpts, ftype, fvar, height)
+		if _clip:
+			for run: PackedVector3Array in _outside_runs(fpts):
+				_fence(run, ftype, fvar, height)
+		else:
+			_fence(fpts, ftype, fvar, height)
 	# линии: разметка, бордюры, парковки
 	var nl := g.decode_u16(p); p += 2
 	for _l in nl:
@@ -374,20 +445,25 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			pts[k] = Vector3(g.decode_s16(p) * U, g.decode_s16(p + 4) * 0.01, g.decode_s16(p + 2) * U)
 			p += 6
-		if ltype == 10:
-			_curb(pts)
-		else:
-			_line(pts, lw, ltype, p)
+		var lruns: Array = _outside_runs(pts) if _clip else [pts]
+		for run: PackedVector3Array in lruns:
+			if ltype == 10:
+				_curb(run)
+			else:
+				_line(run, lw, ltype, p)
 	# наклейки: зебры, стоп-линии, люки, решётки, заплаты
 	var nd := g.decode_u16(p); p += 2
 	for _d in nd:
-		_decal(g[p], Vector3(g.decode_s16(p + 1) * U, g.decode_s16(p + 5) * 0.01, g.decode_s16(p + 3) * U),
-			g.decode_s16(p + 7) * 0.1, g.decode_s8(p + 9) * 0.01, g[p + 10] * 0.1, g[p + 11] * 0.1)
+		var dpos := Vector3(g.decode_s16(p + 1) * U, g.decode_s16(p + 5) * 0.01, g.decode_s16(p + 3) * U)
+		if not (_clip and _cleared(dpos)):
+			_decal(g[p], dpos, g.decode_s16(p + 7) * 0.1, g.decode_s8(p + 9) * 0.01, g[p + 10] * 0.1, g[p + 11] * 0.1)
 		p += 12
 	# уличные предметы
 	var np := g.decode_u16(p); p += 2
 	for _q in np:
-		_prop(g[p], Vector3(g.decode_s16(p + 1) * U, g.decode_s16(p + 5) * 0.01, g.decode_s16(p + 3) * U), g.decode_s16(p + 7) * 0.1, g[p + 9])
+		var ppos := Vector3(g.decode_s16(p + 1) * U, g.decode_s16(p + 5) * 0.01, g.decode_s16(p + 3) * U)
+		if not (_clip and _cleared(ppos)):
+			_prop(g[p], ppos, g.decode_s16(p + 7) * 0.1, g[p + 9])
 		p += 10
 	# площади, пешеходные зоны, стоянки — покрытие областью
 	var na := g.decode_u16(p); p += 2
@@ -400,6 +476,13 @@ func _features(p: int) -> ArrayMesh:
 		for k in anp:
 			apoly[k] = Vector2(g.decode_s16(p) * U, g.decode_s16(p + 2) * U)
 			p += 4
+		if _clip:
+			var ac := Vector2.ZERO
+			for q in apoly:
+				ac += q
+			ac /= float(maxi(anp, 1))
+			if _cleared(Vector3(ac.x, 0.0, ac.y)):
+				continue
 		_area(apoly, asurf)
 	if wv.is_empty():
 		return null

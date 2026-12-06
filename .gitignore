@@ -19,3 +19,4 @@ textures/city/*.webp
 textures/pilot/*_alb.jpg
 textures/pilot/*_nrm.png
 textures/pilot/*_orm.png
+textures/pilot/leaf_*.png

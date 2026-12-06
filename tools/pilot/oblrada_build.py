@@ -687,6 +687,7 @@ def to_object(mb, coll, mat_cache):
             f = bm.faces.new([vs[i] for i in idx])
         except ValueError:
             continue
+        f.normal_update()               # нормаль новой грани — иначе верх карнизов и подоконников брал UV «как у стены»
         FIDX.append(fi_)
         if mat not in mats: mats.append(mat)
         f.material_index = mats.index(mat)

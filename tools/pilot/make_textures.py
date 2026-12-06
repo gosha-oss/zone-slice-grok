@@ -4,7 +4,9 @@ python3 tools/pilot/make_textures.py <папка 02_processed> [<папка но
 
 Берёт плитки из пакета 02_processed (цвет 2K, нормали и ORM 1K) под ролями материалов,
 а интерьеры за окнами и циферблат рисует сам (своё, без чужих картинок).
-Если во второй папке есть limestone_2K.jpg / granite_2K.jpg (свои генерации Flow) — они
+Если во второй папке есть limestone_2K.jpg / granite_2K.jpg / redgranite_2K.jpg (свои генерации Flow,
+в пакете это P01 / P02 / P03; газон P04 → lawn_eq_2K.jpg и клумба P05 → flowers_heal_2K.jpg после
+выравнивания тона и сшивки краёв) — они
 заменяют временные плитки камня и гранита (нормали/ORM для них считаются здесь же).
 """
 import os, sys, shutil, math
@@ -20,6 +22,9 @@ rng = np.random.default_rng(185)
 ROLES = {           # роль → плитка пакета
     "stone": "G01_concrete_grey",       # временно, пока нет своего известняка
     "granite": "G01_concrete_grey",     # временно, пока нет своего гранита
+    "granite_red": "G01_concrete_grey", # временно, пока нет своего красного гранита
+    "lawn": "G01_concrete_grey",        # только своя (P04), запасная плитка — заглушка
+    "flowers": "G01_concrete_grey",     # только своя (P05), запасная плитка — заглушка
     "roof": "G05_metal_painted_peeling",
     "wood": "G08_wood_old_grey",
     "stucco": "B08_stucco_rough_grey",
@@ -45,7 +50,8 @@ def maps_from_color(img):
 for role, tile in ROLES.items():
     tid = tile.split("_")[0]
     d = os.path.join(SRC, tile)
-    own = os.path.join(NEW, {"stone": "limestone_2K.jpg", "granite": "granite_2K.jpg"}.get(role, "-")) if NEW else ""
+    own = os.path.join(NEW, {"stone": "limestone_2K.jpg", "granite": "granite_2K.jpg", "granite_red": "redgranite_2K.jpg",
+                               "lawn": "lawn_eq_2K.jpg", "flowers": "flowers_heal_2K.jpg"}.get(role, "-")) if NEW else ""
     if own and os.path.exists(own):
         im = Image.open(own).convert("RGB")
         if im.size[0] > 2048: im = im.resize((2048, 2048), Image.LANCZOS)

@@ -317,6 +317,15 @@ dem_water, dem_level = flat_water(raw_dem)
 osm_water = int((cover == 3).sum())
 cover[dem_water & (cover != 3)] = 3
 print("вода: по OSM", osm_water, "клеток, вместе с картой высот", int((cover == 3).sum()), "уровень", dem_level)
+# внутри ровных площадок пилота воды нет: фонтаны там — своя модель, а клетки воды 8 м
+# рисовались бы синими квадратами и поднимали бы землю вокруг до своего уровня
+for _fz in CITY_FIX.get("flatten", []):
+    _img = Image.new("L", (GW, GH), 0)
+    ImageDraw.Draw(_img).polygon(to_px(_fz["poly"]), fill=1)
+    _dry = ndimage.binary_dilation(np.asarray(_img, dtype=bool), iterations=1) & (cover == 3)
+    if _dry.any():
+        cover[_dry] = 9
+        print("площадка %s: убрано клеток воды %d" % (_fz.get("name", "?"), int(_dry.sum())))
 
 # ---------- дороги ----------
 ROAD = {  # highway -> (класс, ширина)

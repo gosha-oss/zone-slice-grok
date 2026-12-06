@@ -80,6 +80,41 @@ func _only_shots(spec: String) -> void:
 		await _shot("shot_%02d" % k)
 	get_tree().quit(0)
 
+## Проверка ходьбы по месту: --walk=x,z,поворот,секунды[,бег 0/1];… — герой идёт вперёд, каждые 0.5 с
+## печатается, где он и на какой высоте (застрял на ступеньке — видно сразу).
+func _walk(spec: String) -> void:
+	GameClock.paused = true
+	await _wait_city()
+	var p: CharacterBody3D = main.player
+	for part in spec.split(";", false):
+		var f := part.split_floats(",")
+		if f.size() < 4:
+			continue
+		await _goto(f[0], f[1], 1.0, f[2], 0.0, 13.0, false)
+		for _i in 40:
+			await get_tree().physics_frame
+		var start := p.global_position
+		print("[autotest] ходьба от (%.1f, %.1f), y=%.2f" % [start.x, start.z, start.y])
+		Input.action_press("move_forward")
+		if f.size() >= 5 and f[4] > 0.5:
+			Input.action_press("sprint")
+		var frames := int(f[3] * 60.0)
+		var last := start
+		var stuck := 0
+		for i in frames:
+			await get_tree().physics_frame
+			if i % 30 == 29:
+				var q := p.global_position
+				var dist := Vector2(q.x - last.x, q.z - last.z).length()
+				if dist < 0.3:
+					stuck += 1
+				print("[autotest]   t=%.1f с  пройдено %.1f м  y=%.2f  на земле %s" % [(i + 1) / 60.0, Vector2(q.x - start.x, q.z - start.z).length(), q.y, p.is_on_floor()])
+				last = q
+		Input.action_release("move_forward")
+		Input.action_release("sprint")
+		_check(stuck == 0, "ходьба без застреваний (%d остановок)" % stuck)
+	get_tree().quit(0)
+
 ## Проверка машины в городе: --drive=x,z (вместе с --autotest=ПАПКА)
 func _drive(spec: String) -> void:
 	GameClock.paused = true
@@ -156,6 +191,9 @@ func _run() -> void:
 			return
 		if a.begins_with("--shots="):
 			await _only_shots(a.trim_prefix("--shots="))
+			return
+		if a.begins_with("--walk="):
+			await _walk(a.trim_prefix("--walk="))
 			return
 	GameClock.paused = true
 	var p: CharacterBody3D = main.player

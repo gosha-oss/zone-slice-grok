@@ -355,6 +355,10 @@ func _update_lights(pos: Vector3, delta: float) -> void:
 					var d := w.distance_squared_to(cp)
 					if d < 110.0 * 110.0:
 						found.append([d, w])
+		for lp: Vector3 in PilotBuildings.lamp_points:      # фонари площадей пилота (свои модели)
+			var d2 := lp.distance_squared_to(cp)
+			if d2 < 110.0 * 110.0:
+				found.append([d2, lp])
 		found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for i in _omni.size():
 		var o := _omni[i]

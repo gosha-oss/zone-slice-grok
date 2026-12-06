@@ -1,6 +1,9 @@
 {
- "stone": 0.6843,
- "granite": 0.6843,
+ "stone": 0.7301,
+ "granite": 0.5712,
+ "granite_red": 0.4418,
+ "lawn": 0.3951,
+ "flowers": 0.3145,
  "roof": 0.2845,
  "wood": 0.6263,
  "stucco": 0.6745,
