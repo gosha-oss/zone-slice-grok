@@ -14,13 +14,16 @@ uniform vec2 map_u = vec2(0.7563, 0.6542);   // ось s площади (вдо�
 uniform vec2 map_n = vec2(-0.6542, 0.7563);  // ось d (от фасада)
 uniform vec2 map_size = vec2(99.0, 37.8);    // размер карты, м
 uniform float relief_amp = 0.05;       // кочки и просадки до ± этого, м
+uniform vec2 sq_o;                     // мир (x, z) начала осей площади (s = 0, d = 0)
+uniform vec4 slopes[4];                // газоны-откосы вне карты: s0, s1, d0, d1 — для них «до края» считается здесь
+uniform int slopes_n = 0;
 uniform bool is_base = false;
 uniform int shells = 24;
 uniform float height = 0.075;          // высота самых высоких слоёв, м (обычная трава ~6,5 см, у краёв выше)
 uniform float ph_m = 0.8;              // фото газона: сколько метров на один кадр фото
 uniform float lean_amt = 0.035;        // на сколько сдвигается кончик травинки (м) — трава подстрижена и чуть лежит
 uniform float blade_cell = 0.0055;     // одна травинка на квадрат ~5,5 мм (≈ 33 тыс. на м²)
-uniform vec3 far_tint = vec3(1.10, 1.13, 0.80);   // фото снято в пасмурный день — на солнце газон светлее и теплее
+uniform vec3 far_tint = vec3(1.45, 1.30, 0.80);   // фото снято в пасмурный день — на солнце газон светлее и теплее
 uniform float wind = 1.0;
 uniform vec2 mow_dir = vec2(0.7563, 0.6542);
 uniform vec4 beds[8];                  // клумбы: центр x, z, полуоси вдоль фасада и поперёк
@@ -48,7 +51,25 @@ vec2 map_uv(vec2 p) {
 	vec2 r = p - map_o;
 	return vec2(dot(r, map_u), dot(r, map_n)) / map_size;
 }
-vec4 map_at(vec2 p) { return textureLod(lawn_map, map_uv(p), 0.0); }
+vec4 map_at(vec2 p) {
+	vec2 uv = map_uv(p);
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {   // вне карты — откосы: обычная трава, край по прямоугольнику
+		vec2 r = p - sq_o;
+		float s = dot(r, map_u), d = dot(r, map_n);
+		float e = 1.0;
+		for (int i = 0; i < slopes_n; i++) {
+			vec4 b = slopes[i];
+			if (s > b.x - 0.5 && s < b.y + 0.5 && d > b.z - 0.5 && d < b.w + 0.5)
+				e = min(e, max(0.0, min(min(s - b.x, b.y - s), min(d - b.z, b.w - d))));
+		}
+		// как на карте: кочки ±, редкие проплешины и пятна клевера — по шуму (откос не «ковёр»)
+		float bump = 0.5 + (vnoise(p * 0.9 + 3.1) - 0.5) * 0.45 + (vnoise(p * 3.3 + 8.2) - 0.5) * 0.2;
+		float a = 0.5 - 0.3 * smoothstep(0.78, 0.95, vnoise(p * 0.42 + 5.5)) + 0.35 * smoothstep(0.72, 0.92, vnoise(p * 0.6 + 13.0));
+		float wr = 0.35 * smoothstep(0.8, 0.97, vnoise(p * 0.3 + 2.0));
+		return vec4(wr, e, clamp(bump, 0.0, 1.0), clamp(a, 0.0, 1.0));
+	}
+	return textureLod(lawn_map, uv, 0.0);
+}
 
 void vertex() {
 	bool base = is_base || INSTANCE_ID == 0;
@@ -92,6 +113,12 @@ void fragment() {
 	vec3 dry_far = mix(vec3(1.0), vec3(1.07, 1.0, 0.84), smoothstep(20.0, 80.0, dist));   // вдали суше и желтее
 	vec3 clov = mix(vec3(1.0), vec3(1.0, 1.12, 1.4), clover * 0.8);
 	vec3 soil = lin(vec3(0.30, 0.25, 0.18));
+	// крупные пятна: где суше и светлее (4–12 м), где сочнее; трава летом в городе не «ковёр» — пёстрая
+	float dryp = smoothstep(0.50, 0.85, vnoise(p * 0.08 + 21.0) * 0.65 + vnoise(p * 0.21 + 4.0) * 0.35);
+	float lush = smoothstep(0.55, 0.9, vnoise(p * 0.11 + 9.0));
+	// блеск травы под скользящим взглядом: издали газон светлее и серебристее
+	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float sheen = pow(1.0 - nv, 3.0);
 	if (edge < 0.08) {
 		for (int i = 0; i < beds_n; i++) {
 			vec2 dd = p - beds[i].xy;
@@ -104,11 +131,16 @@ void fragment() {
 		// подложка: тёмная зелень с бурыми сухими травинками и землёй; вытоптанное и проплешины — земля
 		vec3 thatch = lin(mix(vec3(0.17, 0.22, 0.08), vec3(0.27, 0.36, 0.12), vnoise(p * 9.0)));
 		thatch = mix(thatch, soil * mix(0.8, 1.15, vnoise(p * 23.0)), clamp(wr * 0.85 + bare * 0.7, 0.0, 1.0));
-		float f = smoothstep(8.0, 20.0, dist);
+		float f = smoothstep(2.0, 8.0, dist);         // под слоями травы почти везде — то же фото (иначе квадраты с разным числом слоёв видны пятнами)
 		vec3 farc = photo(p) * macro;
 		farc = mix(farc, lin(vec3(0.50, 0.52, 0.22)), yel);
 		farc = mix(farc, soil, clamp(wr * 0.55 + bare * 0.35, 0.0, 1.0));
-		ALBEDO = mix(thatch, farc * clov, f) * dry_far;
+		vec3 cc = mix(thatch, farc * clov, f) * dry_far;
+		cc = mix(cc, lin(vec3(0.55, 0.52, 0.27)), dryp * 0.38 * f);
+		cc *= mix(1.0, 0.85, lush * f);
+		cc = mix(vec3(dot(cc, vec3(0.3, 0.59, 0.11))), cc, 0.86);
+		cc = mix(cc, cc * 1.3 + lin(vec3(0.05, 0.06, 0.03)), sheen * 0.55 * f);
+		ALBEDO = cc;
 		ROUGHNESS = 0.95;
 		SPECULAR = 0.2;
 	} else {
@@ -161,7 +193,12 @@ void fragment() {
 		vec3 c = mix(cb, cf, sm) * macro;
 		c = mix(c, lin(vec3(0.50, 0.52, 0.22)), yel);                                        // желтоватые пятна
 		c = mix(c, lin(vec3(0.48, 0.45, 0.27)), wr * 0.6);                                   // вытоптанная — желтеет
-		ALBEDO = c * clov * dry_far;
+		c = c * clov * dry_far;
+		c = mix(c, lin(vec3(0.55, 0.52, 0.27)), dryp * 0.34);
+		c *= mix(1.0, 0.86, lush);
+		c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.86);
+		c = mix(c, c * 1.3 + lin(vec3(0.05, 0.06, 0.03)), sheen * 0.55);
+		ALBEDO = c;
 		ROUGHNESS = mix(0.85, 0.6, rel);              // кончики листьев чуть блестят на солнце
 		SPECULAR = 0.45;
 		BACKLIGHT = c * 0.3;

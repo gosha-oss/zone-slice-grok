@@ -31,12 +31,13 @@ def export_walk(step=0.5):
     dg = bpy.context.evaluated_depsgraph_get()
     obe = ob.evaluated_get(dg)
     mw = ob.matrix_world.inverted()
-    s0, s1, d1 = LV["s0"] - step, LV["s1"] + step, LV["d1"] + step
-    W = int(round((s1 - s0) / step)) + 1; H = int(round((d1 - 0.0) / step)) + 1
+    # 09.12: площадь теперь до бордюров обеих улиц и вдоль боков здания до задних проездов
+    s0, s1, d0, d1 = -12.5, 113.5, -55.5, LV["d1"] + step
+    W = int(round((s1 - s0) / step)) + 1; H = int(round((d1 - d0) / step)) + 1
     hs = []
     miss = 0
     for j in range(H):
-        d = j * step
+        d = d0 + j * step
         for i in range(W):
             s = s0 + i * step
             o = mw @ Vector((s, -d, 30.0)); dirv = (mw.to_3x3() @ Vector((0, 0, -1))).normalized()
@@ -56,7 +57,7 @@ def export_walk(step=0.5):
                     if 0 <= ii < W and 0 <= jj < H and hs[jj * W + ii] is not None:
                         best = hs[jj * W + ii] if best is None else max(best, hs[jj * W + ii])
                 hs[k] = (best - 0.15) if best is not None else -1.0
-    out = {"s0": s0, "d0": 0.0, "step": step, "w": W, "h": H, "z": hs}
+    out = {"s0": s0, "d0": d0, "step": step, "w": W, "h": H, "z": hs}
     path = os.path.join(GODOT, "sobornaya_walk.json")
     json.dump(out, open(path, "w", encoding="utf-8"), separators=(",", ":"))
     return {"walk": path, "w": W, "h": H, "miss": miss}

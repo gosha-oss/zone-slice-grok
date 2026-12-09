@@ -224,6 +224,8 @@ func _apply_done() -> void:
 			gm.add_to_group("city_glow")
 			node.add_child(gm)
 			lamps = res.lamps
+		if res.has("rtrees"):
+			RealTrees.attach(node, res.rtrees)
 		add_child(node)
 		loaded[k] = {"node": node, "mesh": res.mesh, "body": null, "pending_shape": false, "tris": res.tris, "lamps": lamps, "cfaces": res.get("cfaces", PackedVector3Array()), "tris_detail": int(res.get("tris_detail", 0))}
 		tris_total += res.tris

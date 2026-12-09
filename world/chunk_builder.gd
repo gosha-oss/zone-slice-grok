@@ -65,6 +65,7 @@ var gv := PackedVector3Array()
 var gc := PackedColorArray()
 var gi := PackedInt32Array()
 var lamps := PackedVector3Array()   # где висят лампы (для настоящих источников света рядом с игроком)
+var rtrees: Array = []              # настоящие деревья в центре (RealTrees): [местная позиция, вид, высота, поворот]
 var _ck := ""
 var _cc := Vector2i.ZERO   # текущий квадрат (вершины внутри него — от его угла)
 # текстуры: у каждой вершины UV = (номер слоя, способ), UV2 — координаты карточки (окно, дверь, панель)
@@ -181,6 +182,8 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		em.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ea)
 		out["detail"] = em
 		out["tris_detail"] = ei.size() / 3
+	if not rtrees.is_empty():
+		out["rtrees"] = rtrees
 	out["cfaces"] = cv
 	if with_shape:
 		out["shape"] = make_shape(mesh, cv)
@@ -1887,6 +1890,15 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 		sc = clampf(float(hk + 2) / TREE_NOM[mini(species, 6)], 0.35, 2.4)
 	var tint := 0.88 + 0.24 * float((hsh_i / 16) % 8) / 7.0
 	var rot := deg_to_rad(yaw)
+	# в центре — настоящее дерево (RealTrees), здесь только невидимый ствол для столкновений
+	var rk := RealTrees.kind_for(species)
+	if rk >= 0 and RealTrees.in_region(_org.x + p.x, _org.z + p.z):
+		var hgt := float(hk + 2) if hk > 0 else TREE_NOM[mini(species, 6)] * sc
+		rtrees.append([p, rk, hgt, rot + float(hsh_i % 628) * 0.01])
+		var tr := 0.22 + 0.10 * clampf((hgt - 8.0) / 10.0, 0.0, 1.0)
+		_cwall(p + Vector3(-tr, 0, 0), p + Vector3(tr, 0, 0), 2.5)
+		_cwall(p + Vector3(0, 0, -tr), p + Vector3(0, 0, tr), 2.5)
+		return
 	var up := Vector3.UP
 	# кора по породе; крона пока простой формой
 	var BK: Array[int] = [CityTex.Z04, CityTex.Z01, CityTex.Z06, CityTex.Z03, CityTex.Z05, CityTex.Z04, CityTex.Z06]

@@ -11,7 +11,8 @@ class_name PilotGreen
 ##  • Карта газона (textures/pilot/sobornaya_lawn_map.png, её пишет tools/pilot/lawn_map.py): вытоптано, до края,
 ##    кочки, проплешины — её читают и шейдер, и расстановка здесь, поэтому цветы и сорняки стоят на тех же кочках.
 ##  • У бордюров и клумб — пучки недокошенной травы (настоящие травинки), свешиваются через край.
-##  • Клевер пятнами с белыми головками, цветущие одуванчики и «пушки» — отдельные маленькие модели.
+##  • Растения — фотосканы Poly Haven (CC0, world/plants): газонная трава бермуда (пучки у края и россыпь у ног),
+##    подорожник, одуванчики с цветами, кислица в куртинах клевера; белые головки клевера и «пушки» — свои модели.
 ## Всё ставится квадратами по 6 м; раз в 0,25 с у квадрата меняется число видимых слоёв/кустиков по расстоянию.
 
 const TILE := 6.0
@@ -24,6 +25,8 @@ const WEED_FAR := 26.0
 const TUFT_FAR := 22.0
 const CLOVER_FAR := 26.0
 const DANDELION_FAR := 45.0
+const CLUMP_FAR := 13.0
+const CLUMP_DENS := 18.0              # пучков бермуды на м² у ног (поверх объёмного газона)
 const BEGONIA_VARIANTS := 6
 const BRONZE_BEDS := [2, 6]          # клумбы с бронзовой листвой (длинные боковые)
 
@@ -65,6 +68,29 @@ func setup(o: Vector2, uu: Vector2, nn: Vector2, y: float, path: String) -> void
 
 func _w(s: float, d: float) -> Vector2:
 	return origin + u * s + n * d
+
+## Газоны-откосы справа от площади и сбоку от здания (у ул. Мірошниченка): высота поверхности газона сеткой из модели.
+func slope_at(s: float, d: float) -> Dictionary:
+	for sl: Dictionary in data.get("slopes", []):
+		if s >= float(sl["s0"]) - 0.01 and s <= float(sl["s1"]) + 0.01 and d >= float(sl["d0"]) - 0.01 and d <= float(sl["d1"]) + 0.01:
+			return sl
+	return {}
+
+func slope_z(sl: Dictionary, s: float, d: float) -> float:
+	var ns := int(sl["ns"]); var nd := int(sl["nd"])
+	var fx := clampf((s - float(sl["s0"])) / (float(sl["s1"]) - float(sl["s0"])), 0.0, 1.0) * ns
+	var fy := clampf((d - float(sl["d0"])) / (float(sl["d1"]) - float(sl["d0"])), 0.0, 1.0) * nd
+	var i := mini(int(fx), ns - 1); var j := mini(int(fy), nd - 1)
+	fx -= i; fy -= j
+	var z: Array = sl["z"]
+	var a := lerpf(float(z[j][i]), float(z[j][i + 1]), fx)
+	var b := lerpf(float(z[j + 1][i]), float(z[j + 1][i + 1]), fx)
+	return lerpf(a, b, fy)
+
+## Высота поверхности газона (от уровня входа): на газонах площади — по d, на откосах — по сетке.
+func lawn_y(s: float, d: float) -> float:
+	var sl := slope_at(s, d)
+	return slope_z(sl, s, d) if not sl.is_empty() else lawn_z(d)
 
 func lawn_z(d: float) -> float:
 	var lz: Dictionary = data["lawn_z"]
@@ -132,6 +158,10 @@ func _load_map() -> void:
 func map_at(s: float, d: float) -> Color:
 	if _map == null:
 		return Color(0, 1, 0.5, 0)
+	var sl := slope_at(s, d)
+	if not sl.is_empty():          # откосы — вне карты: обычная трава, «до края» — до края прямоугольника
+		var e := minf(minf(s - float(sl["s0"]), float(sl["s1"]) - s), minf(d - float(sl["d0"]), float(sl["d1"]) - d))
+		return Color(0, clampf(e, 0.0, 1.0), 0.0, 0.5)
 	var x := clampi(int((s - float(_map_meta["s0"])) / float(_map_meta["px"])), 0, _map.get_width() - 1)
 	var y := clampi(int((d - float(_map_meta["d0"])) / float(_map_meta["px"])), 0, _map.get_height() - 1)
 	var c := _map.get_pixel(x, y)
@@ -153,6 +183,14 @@ func _build_lawn() -> void:
 	mat.set_shader_parameter("map_n", n)
 	mat.set_shader_parameter("map_size", Vector2(float(_map_meta["w_m"]), float(_map_meta["h_m"])))
 	mat.set_shader_parameter("relief_amp", float(_map_meta["amp"]))
+	var sv := PackedVector4Array()
+	var rects: Array = (data["lawns"] as Array).duplicate()
+	for sl: Dictionary in data.get("slopes", []):
+		sv.append(Vector4(float(sl["s0"]), float(sl["s1"]), float(sl["d0"]), float(sl["d1"])))
+		rects.append([float(sl["s0"]), float(sl["s1"]), float(sl["d0"]), float(sl["d1"])])
+	mat.set_shader_parameter("sq_o", origin)
+	mat.set_shader_parameter("slopes", sv)
+	mat.set_shader_parameter("slopes_n", sv.size())
 	var bv := PackedVector4Array()
 	var nb: Array = data["beds"]
 	for b: Array in nb:
@@ -163,7 +201,7 @@ func _build_lawn() -> void:
 	mat.set_shader_parameter("bed_e", 2.0 / float(data["bed_exp"]))
 	mat.set_shader_parameter("mow_dir", u)
 	const C := 0.5
-	for lw: Array in data["lawns"]:
+	for lw: Array in rects:
 		var s0 := float(lw[0]); var s1 := float(lw[1]); var d0 := float(lw[2]); var d1 := float(lw[3])
 		var ts := s0
 		while ts < s1 - 0.01:
@@ -184,7 +222,7 @@ func _build_lawn() -> void:
 							var vs: Array[Vector3] = []
 							for p: Vector2 in q:
 								var w := _w(p.x, p.y)
-								vs.append(Vector3(w.x, base_y + lawn_z(p.y) + 0.004, w.y))
+								vs.append(Vector3(w.x, base_y + lawn_y(p.x, p.y) + 0.004, w.y))
 							for idx in [0, 2, 1, 0, 3, 2]:
 								st.set_normal(Vector3.UP)
 								st.add_vertex(vs[idx])
@@ -210,60 +248,103 @@ func _build_lawn() -> void:
 			ts += TILE
 
 # ---------- сорняки ----------
+# ---------- растения-фотосканы ----------
+var _scan_cache := {}
+
+## Варианты растения из world/plants/<имя>.glb: имя узла → сетка.
+func _scan(name_: String) -> Dictionary:
+	if _scan_cache.has(name_):
+		return _scan_cache[name_]
+	var out := {}
+	var ps: PackedScene = load("res://world/plants/%s.glb" % name_)
+	var root := ps.instantiate()
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		if nd is MeshInstance3D:
+			out[String(nd.name)] = (nd as MeshInstance3D).mesh
+		for c in nd.get_children():
+			stack.append(c)
+	root.free()
+	_scan_cache[name_] = out
+	return out
+
+func _scan_list(name_: String, keys: Array) -> Array:
+	var all := _scan(name_)
+	var res: Array = []
+	for k: String in keys:
+		if all.has(k):
+			res.append(all[k])
+	return res
+
+func _scan_mat(name_: String, tint: Vector3, h_ref: float, sway: float, up_n: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://world/plants/scan_plant.gdshader")
+	m.set_shader_parameter("alb", load("res://textures/pilot/scan_%s_alb.png" % name_))
+	m.set_shader_parameter("nrm", load("res://textures/pilot/scan_%s_nrm.png" % name_))
+	m.set_shader_parameter("orm", load("res://textures/pilot/scan_%s_orm.png" % name_))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("h_ref", h_ref)
+	m.set_shader_parameter("sway_m", sway)
+	m.set_shader_parameter("up_normal", up_n)
+	return m
+
+func _yaw(i: int, k: int, salt: int) -> Vector2:
+	var a := _rnd(i, k, salt) * TAU
+	return Vector2(cos(a), sin(a))
+
+## Сорняки газона (фотосканы): кислица в куртинах клевера (листья-трилистники, как у клевера), подорожник,
+## розетки одуванчика без цветов. Стоят на кочках по карте газона.
 func _build_weeds() -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://world/pilot/pilot_begonia.gdshader")
-	mat.set_shader_parameter("atlas", load("res://textures/pilot/weeds_atlas.png"))
-	mat.set_shader_parameter("far", WEED_FAR)
-	mat.set_shader_parameter("gloss", 0.0)
-	mat.set_shader_parameter("mul", Vector3(0.80, 0.84, 0.74))
-	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://textures/pilot/weeds_atlas.json"))
-	var meshes: Array[ArrayMesh] = [_rosette(info, 0, 11), _rosette(info, 0, 12), _rosette(info, 1, 13), _rosette(info, 2, 14)]
-	for m in meshes:
-		m.surface_set_material(0, mat)
-	# пятна клевера (~0.3 на м²), одуванчики и подорожник (по ~0.05); на кочках — по карте газона
-	var groups := {}
-	# куртины клевера — из карты газона (их же видно в шейдере как светлое голубоватое пятно); там же белые головки
 	_clover_spots = _map_meta.get("clover", [])
+	# куртины клевера: плотные, ~30 пучков кислицы на м²
+	var sorrel := _scan_list("shrub_sorrel_01", ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"])
+	var gs := {}
 	for sp: Array in _clover_spots:
 		var r := float(sp[2])
-		var nros := int(PI * r * r * 3.0)
+		var nros := int(PI * r * r * 30.0)
 		for k in nros:
-			var i := int(float(sp[0]) * 31.0) + k
+			var i := int(float(sp[0]) * 31.0 + float(sp[1]) * 7.0) + k
 			var a := _rnd(i, k, 64) * TAU
 			var rr := sqrt(_rnd(i, k, 65)) * r
 			var s := float(sp[0]) + cos(a) * rr
 			var d := float(sp[1]) + sin(a) * rr
 			var m := map_at(s, d)
-			if m.g < 0.15:
+			if m.g < 0.15 or not _in_lawns(s, d):
 				continue
-			var key := Vector3i(int(floor(s / TILE)), int(floor(d / TILE)), 0 if k % 2 == 0 else 1)
-			if not groups.has(key):
-				groups[key] = []
-			groups[key].append([s, d, lawn_z(d) + m.b, _rnd(i, k, 66), 0.0])
-	for lw: Array in data["lawns"]:
+			# к краю куртины — реже и мельче
+			var edge_k := 1.0 - smoothstep(0.6, 1.0, rr / r)
+			if _rnd(i, k, 67) > 0.35 + 0.65 * edge_k:
+				continue
+			_put(gs, int(_rnd(i, k, 68) * (float(sorrel.size()) - 0.001)), s, d, lawn_y(s, d) + 0.004 + m.b,
+				_yaw(i, k, 69), lerpf(0.9, 1.5, _rnd(i, k, 70)) * lerpf(0.75, 1.0, edge_k), 1.0, _rnd(i, k, 66))
+	_deco_mmis(gs, sorrel, WEED_FAR, _scan_mat("shrub_sorrel_01", Vector3(0.82, 0.86, 0.80), 0.06, 0.004, 0.5))
+	# подорожник и розетки одуванчика: по газону редко
+	var weed := _scan_list("weed_plant_02", ["a", "b", "c", "d", "e"])
+	var dros := _scan_list("dandelion_01", ["c", "d", "e"])
+	var gw := {}
+	var gd_ := {}
+	for lw: Array in _lawn_rects():
 		var s0 := float(lw[0]); var s1 := float(lw[1]); var d0 := float(lw[2]); var d1 := float(lw[3])
-		var area := (s1 - s0) * (d1 - d0)
-		var count := int(area * 0.30)
+		var count := int((s1 - s0) * (d1 - d0) * 0.22)
 		for k in count:
-			var i := int(s0 * 10.0) + k
-			var s := lerpf(s0 + 0.2, s1 - 0.2, _rnd(i, k, 31))
-			var d := lerpf(d0 + 0.2, d1 - 0.2, _rnd(i, k, 32))
+			var i := int(s0 * 10.0 + d0) + k
+			var s := lerpf(s0 + 0.15, s1 - 0.15, _rnd(i, k, 31))
+			var d := lerpf(d0 + 0.15, d1 - 0.15, _rnd(i, k, 32))
 			if _bed_at(s, d, 0.15) < 9.0:
 				continue
 			var mp := map_at(s, d)
-			if mp.g < 0.15:
+			if mp.g < 0.12:
 				continue
-			var r := _rnd(i, k, 33)
-			var kind := 0 if r < 0.36 else (1 if r < 0.72 else (2 if r < 0.86 else 3))
-			var key := Vector3i(int(floor(s / TILE)), int(floor(d / TILE)), kind)
-			if not groups.has(key):
-				groups[key] = []
-			groups[key].append([s, d, lawn_z(d) + mp.b, _rnd(i, k, 34), 0.0])
-	for key: Vector3i in groups:
-		var pts: Array = groups[key]
-		var mi := _mmi(meshes[key.z], pts, 0.0, false)
-		_weed_tiles.append([mi, _center(pts), pts.size()])
+			# у тропинок и вытоптанных мест подорожника больше (он любит утоптанную землю)
+			var r := _rnd(i, k, 33) * (1.0 - 0.5 * mp.r)
+			var y := lawn_y(s, d) + 0.004 + mp.b
+			if r < 0.62:
+				_put(gw, int(_rnd(i, k, 35) * 4.999), s, d, y, _yaw(i, k, 36), lerpf(0.8, 1.25, _rnd(i, k, 37)), lerpf(0.7, 1.0, _rnd(i, k, 38)), _rnd(i, k, 34))
+			else:
+				_put(gd_, int(_rnd(i, k, 39) * 2.999), s, d, y, _yaw(i, k, 40), lerpf(0.8, 1.2, _rnd(i, k, 41)), lerpf(0.6, 0.9, _rnd(i, k, 42)), _rnd(i, k, 34))
+	_deco_mmis(gw, weed, WEED_FAR, _scan_mat("weed_plant_02", Vector3(0.80, 0.84, 0.78), 0.08, 0.004, 0.35))
+	_deco_mmis(gd_, dros, WEED_FAR, _scan_mat("dandelion_01", Vector3(0.82, 0.86, 0.80), 0.1, 0.005, 0.35))
 
 ## Розетка: 0 — пятно клевера, 1 — одуванчик, 2 — подорожник. Листья лицом вверх, чуть приподняты над землёй.
 func _rosette(info: Dictionary, kind: int, seed_: int) -> ArrayMesh:
@@ -317,9 +398,16 @@ func _leaf(st: SurfaceTool, base: Vector3, len_: Vector3, half: Vector3, face: V
 		st.set_uv(uvs[idx])
 		st.add_vertex(pts[idx])
 
+## Все газоны: прямоугольники газонов площади и откосов справа (s0, s1, d0, d1).
+func _lawn_rects() -> Array:
+	var r: Array = (data["lawns"] as Array).duplicate()
+	for sl: Dictionary in data.get("slopes", []):
+		r.append([float(sl["s0"]), float(sl["s1"]), float(sl["d0"]), float(sl["d1"])])
+	return r
+
 # ---------- пучки у края, клевер, одуванчики ----------
 func _in_lawns(s: float, d: float) -> bool:
-	for lw: Array in data["lawns"]:
+	for lw: Array in _lawn_rects():
 		if s >= float(lw[0]) and s <= float(lw[1]) and d >= float(lw[2]) and d <= float(lw[3]):
 			return true
 	return false
@@ -338,7 +426,7 @@ func _put(groups: Dictionary, v: int, s: float, d: float, y: float, out: Vector2
 	var bs := Basis(Vector3.UP, th).scaled(Vector3(sc, sc * sy, sc))
 	groups[key].append([Transform3D(bs, Vector3(w.x, base_y + y, w.y)), rnd])
 
-func _deco_mmis(groups: Dictionary, meshes: Array, far_: float) -> void:
+func _deco_mmis(groups: Dictionary, meshes: Array, far_: float, mat: Material = null) -> void:
 	for key: Vector3i in groups:
 		var pts: Array = groups[key]
 		var mm := MultiMesh.new()
@@ -354,6 +442,8 @@ func _deco_mmis(groups: Dictionary, meshes: Array, far_: float) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mat != null:
+			mi.material_override = mat
 		add_child(mi)
 		_deco_tiles.append([mi, c / float(pts.size()), far_])
 
@@ -367,16 +457,14 @@ func _deco_mat(rough: float, sway: float) -> ShaderMaterial:
 ## Недокошенная трава у бордюров и у клумб: пучки по 9–14 настоящих травинок длиной 7–17 см, у края ложатся
 ## наружу — через бордюр и в канавку клумбы. Местами подстрижено короче, местами отросло.
 func _build_tufts() -> void:
-	var mat := _deco_mat(0.75, 0.014)
-	var meshes: Array = []
-	for v in 4:
-		var m := _tuft(901 + v * 17)
-		m.surface_set_material(0, mat)
-		meshes.append(m)
+	# фотоскан газонной травы бермуда: пучки средние и «рассада» (7–15 см), отдельные травинки
+	var meshes := _scan_list("grass_bermuda_01", ["medium_a", "medium_b", "medium_c", "medium_d", "medium_e", "medium_f",
+		"seedling_a", "seedling_b", "seedling_c", "seedling_d", "single_a", "single_b"])
+	var nv := float(meshes.size()) - 0.001
 	var groups := {}
-	const STEP := 0.045
+	const STEP := 0.05
 	# края газонов (у бордюров); общая граница двух прямоугольников одного газона — не край
-	for lw: Array in data["lawns"]:
+	for lw: Array in _lawn_rects():
 		var s0 := float(lw[0]); var s1 := float(lw[1]); var d0 := float(lw[2]); var d1 := float(lw[3])
 		for e in 4:
 			var L := (s1 - s0) if e < 2 else (d1 - d0)
@@ -398,8 +486,8 @@ func _build_tufts() -> void:
 				var inset := _rnd(i, k, 73) * 0.03
 				var ps := s - os_ * inset; var pd := d - od * inset
 				var out := u * os_ + n * od
-				var sc := lerpf(0.55, 1.3, grown) * lerpf(0.85, 1.15, _rnd(i, k, 74))
-				_put(groups, int(_rnd(i, k, 75) * 3.999), ps, pd, lawn_z(pd) + 0.004, out, sc, 1.0, _rnd(i, k, 76))
+				var sc := lerpf(0.7, 1.25, grown) * lerpf(0.85, 1.15, _rnd(i, k, 74))
+				_put(groups, int(_rnd(i, k, 75) * nv), ps, pd, lawn_y(ps, pd) + 0.004, _yaw(i, k, 82), sc, 1.0, _rnd(i, k, 76))
 	# края клумб: трава свешивается внутрь, в канавку
 	var e_ := 2.0 / float(data["bed_exp"])
 	var bi := 0
@@ -432,9 +520,38 @@ func _build_tufts() -> void:
 			var off := 0.004 + _rnd(i, k, 78) * 0.025
 			var ps := pt.x + nrm.x * off; var pd := pt.y + nrm.y * off
 			var inw := -(u * nrm.x + n * nrm.y)
-			var sc := lerpf(0.55, 1.25, grown) * lerpf(0.85, 1.15, _rnd(i, k, 79))
-			_put(groups, int(_rnd(i, k, 80) * 3.999), ps, pd, lawn_z(pd) + 0.004, inw, sc, 1.0, _rnd(i, k, 81))
-	_deco_mmis(groups, meshes, TUFT_FAR)
+			var sc := lerpf(0.7, 1.2, grown) * lerpf(0.85, 1.15, _rnd(i, k, 79))
+			var dir := inw.rotated(_rnd(i, k, 83) * 2.0 - 1.0)
+			_put(groups, int(_rnd(i, k, 80) * nv), ps, pd, lawn_y(ps, pd) + 0.004, dir, sc, 1.0, _rnd(i, k, 81))
+	_deco_mmis(groups, meshes, TUFT_FAR, _bermuda_mat())
+	_build_clumps()
+
+func _bermuda_mat() -> ShaderMaterial:
+	return _scan_mat("grass_bermuda_01", Vector3(0.92, 0.90, 0.68), 0.12, 0.012, 0.55)
+
+## Россыпь мелких пучков бермуды и сухих травинок поверх объёмного газона у ног — фото-травинки над «ворсом».
+func _build_clumps() -> void:
+	var meshes := _scan_list("grass_bermuda_01", ["small_a", "small_b", "small_c", "small_d", "small_e", "small_f",
+		"flattened_a", "medium_c", "medium_e", "dead_a", "dead_b"])
+	var groups := {}
+	for lw: Array in _lawn_rects():
+		var s0 := float(lw[0]); var s1 := float(lw[1]); var d0 := float(lw[2]); var d1 := float(lw[3])
+		var count := int((s1 - s0) * (d1 - d0) * CLUMP_DENS)
+		for k in count:
+			var i := int(s0 * 3.0 + d0 * 5.0) * 100003 + k
+			var s := lerpf(s0, s1, _rnd(i, k, 84))
+			var d := lerpf(d0, d1, _rnd(i, k, 85))
+			var mp := map_at(s, d)
+			if mp.g < 0.04 or _bed_at(s, d, 0.0) < 1.02:
+				continue
+			# на вытоптанном и в проплешинах — реже
+			if _rnd(i, k, 86) < mp.r * 0.8:
+				continue
+			var r := _rnd(i, k, 87)
+			var v := int(r * 8.999) if r < 0.92 else (9 if r < 0.96 else 10)     # 8 % — сухие
+			_put(groups, v, s, d, lawn_y(s, d) + 0.002 + mp.b, _yaw(i, k, 88), lerpf(0.7, 1.05, _rnd(i, k, 89)),
+				lerpf(0.6, 0.95, _rnd(i, k, 90)), _rnd(i, k, 91))
+	_deco_mmis(groups, meshes, CLUMP_FAR, _bermuda_mat())
 
 ## Пучок травинок: корни в кружке ~5 см, листья уходят вверх и ложатся «наружу» (+X), длинные — почти до земли.
 func _tuft(seed_: int) -> ArrayMesh:
@@ -486,9 +603,10 @@ func _tuft(seed_: int) -> ArrayMesh:
 func _build_flowers() -> void:
 	var mat := _deco_mat(0.7, 0.01)
 	var cl: Array = [_clover_head(false), _clover_head(true)]
-	var dn: Array = [_dandelion(0), _dandelion(1), _dandelion(2)]
-	for m in cl + dn:
+	var puff := _dandelion(2)
+	for m in cl + [puff]:
 		(m as ArrayMesh).surface_set_material(0, mat)
+	var dn: Array = _scan_list("dandelion_01", ["a", "b"])
 	# клевер
 	var gc := {}
 	for sp: Array in _clover_spots:
@@ -503,11 +621,12 @@ func _build_flowers() -> void:
 			if m.g < 0.12 or m.r > 0.4 or not _in_lawns(s, d):
 				continue
 			var v := 1 if _rnd(i, k, 84) < 0.22 else 0
-			_put(gc, v, s, d, lawn_z(d) + 0.004 + m.b, Vector2(cos(a), sin(a)), lerpf(0.85, 1.15, _rnd(i, k, 85)), lerpf(0.8, 1.25, _rnd(i, k, 86)), _rnd(i, k, 87))
+			_put(gc, v, s, d, lawn_y(s, d) + 0.004 + m.b, Vector2(cos(a), sin(a)), lerpf(0.85, 1.15, _rnd(i, k, 85)), lerpf(0.8, 1.25, _rnd(i, k, 86)), _rnd(i, k, 87))
 	_deco_mmis(gc, cl, CLOVER_FAR)
-	# одуванчики: кучками (1 на ~40 м², по 3–9) и редко поодиночке
+	# одуванчики (фотоскан, с цветами и бутонами): кучками (1 на ~26 м², по 4–12); 15 % — отцветшие «пушки»
 	var gd_ := {}
-	for lw: Array in data["lawns"]:
+	var gp := {}
+	for lw: Array in _lawn_rects():
 		var s0 := float(lw[0]); var s1 := float(lw[1]); var d0 := float(lw[2]); var d1 := float(lw[3])
 		var ncl := int((s1 - s0) * (d1 - d0) / 26.0)
 		for c in ncl:
@@ -522,9 +641,13 @@ func _build_flowers() -> void:
 				if m.g < 0.12 or m.r > 0.5 or not _in_lawns(s, d) or _bed_at(s, d, 0.1) < 9.0:
 					continue
 				var r := _rnd(i, k, 93)
-				var v := 0 if r < 0.62 else (1 if r < 0.8 else 2)       # цветок / бутон / пушок
-				_put(gd_, v, s, d, lawn_z(d) + 0.004 + m.b, Vector2(1, 0), lerpf(0.85, 1.2, _rnd(i, k, 94)), lerpf(0.75, 1.3, _rnd(i, k, 95)), _rnd(i, k, 96))
-	_deco_mmis(gd_, dn, DANDELION_FAR)
+				var y := lawn_y(s, d) + 0.004 + m.b
+				if r < 0.85:
+					_put(gd_, 0 if r < 0.45 else 1, s, d, y, _yaw(i, k, 97), lerpf(0.75, 1.1, _rnd(i, k, 94)), lerpf(0.8, 1.2, _rnd(i, k, 95)), _rnd(i, k, 96))
+				else:
+					_put(gp, 0, s, d, y, _yaw(i, k, 97), lerpf(0.85, 1.2, _rnd(i, k, 94)), lerpf(0.75, 1.3, _rnd(i, k, 95)), _rnd(i, k, 96))
+	_deco_mmis(gd_, dn, DANDELION_FAR, _scan_mat("dandelion_01", Vector3(0.84, 0.88, 0.80), 0.16, 0.01, 0.3))
+	_deco_mmis(gp, [puff], DANDELION_FAR)
 
 ## Головка белого клевера на цветоносе: шарик ~1,8 см (снизу буреет), над травой на 7–10 см.
 func _clover_head(withered: bool) -> ArrayMesh:

@@ -338,6 +338,91 @@ def roundel(sh, fr, ac, hc, R):
 # =====================================================================
 #                              СБОРКА
 # =====================================================================
+def arc_band(mb, fr, ac, hc, r0, r1, o, mat, seg=24, a_from=0.0, a_to=math.pi):
+    """Полукольцо (плоская полоса) в плоскости фасада на выносе o."""
+    for j in range(seg):
+        a_ = a_from + (a_to - a_from) * j / seg; b_ = a_from + (a_to - a_from) * (j + 1) / seg
+        fquad(mb, fr, [(ac + r0*math.cos(a_), hc + r0*math.sin(a_), o), (ac + r0*math.cos(b_), hc + r0*math.sin(b_), o),
+                       (ac + r1*math.cos(b_), hc + r1*math.sin(b_), o), (ac + r1*math.cos(a_), hc + r1*math.sin(a_), o)], (0, 0, 1), mat, uv='box')
+
+def arc_rim(mb, fr, ac, hc, r, o0, o1, mat, seg=24, inner=False):
+    """Торец полукольца (цилиндрическая полоска) между выносами o0 и o1."""
+    for j in range(seg):
+        a_ = math.pi * j / seg; b_ = math.pi * (j + 1) / seg
+        n = (math.cos((a_ + b_) / 2) * (-1 if inner else 1), math.sin((a_ + b_) / 2) * (-1 if inner else 1), 0)
+        fquad(mb, fr, [(ac + r*math.cos(a_), hc + r*math.sin(a_), o0), (ac + r*math.cos(b_), hc + r*math.sin(b_), o0),
+                       (ac + r*math.cos(b_), hc + r*math.sin(b_), o1), (ac + r*math.cos(a_), hc + r*math.sin(a_), o1)], n, mat, uv='box')
+
+def side_portal(sh, de, fr, ac):
+    """Боковой вход (06.12, второй заход): классический гранитный портал вместо плоской рамки.
+    Проём 1,9×3,8 м с полукруглым верхом, откос 0,62 м в граните; двустворчатая дубовая дверь с рамой-обвязкой
+    и филёнками на фасках, латунные ручки и накладки снизу; над дверью — фрамуга с переплётом-«солнцем»;
+    наличник в два уступа, замковый камень, импосты; три гранитные ступени с боковыми тумбами."""
+    D = -0.62                                     # плоскость двери (в глубине проёма)
+    HS = 3.35                                     # пята арки (верх прямой части проёма)
+    # --- дверные полотна ---
+    for sgn, (x0_, x1_) in ((-1, (ac - 0.95, ac - 0.012)), (1, (ac + 0.012, ac + 0.95))):
+        fbox(de, fr, x0_, x1_, 0.5, 3.12, D - 0.06, D, 'door_wood', sides=True, bottom=False)
+        # обвязка (рама полотна): стойки и перекладины, выступают на 2 см
+        st = 0.13
+        cbox(de, fr, x0_, x0_ + st, 0.5, 3.12, D, D + 0.022, 'door_wood', ch=0.008)
+        cbox(de, fr, x1_ - st, x1_, 0.5, 3.12, D, D + 0.022, 'door_wood', ch=0.008)
+        for (h0, h1) in ((0.5, 0.72), (1.42, 1.56), (2.36, 2.48), (2.98, 3.12)):
+            cbox(de, fr, x0_ + st, x1_ - st, h0, h1, D, D + 0.022, 'door_wood', ch=0.008)
+        # филёнки: приподнятая середина с фаской
+        for (h0, h1) in ((0.72, 1.42), (1.56, 2.36), (2.48, 2.98)):
+            cbox(de, fr, x0_ + st + 0.035, x1_ - st - 0.035, h0 + 0.035, h1 - 0.035, D, D + 0.016, 'door_wood', ch=0.02)
+        # латунная ручка-скоба у притвора и накладка снизу
+        hx = x1_ - 0.09 if sgn < 0 else x0_ + 0.09
+        fbox(de, fr, hx - 0.012, hx + 0.012, 1.0, 1.55, D + 0.05, D + 0.075, 'metal_sill')
+        for hh in (1.04, 1.51):
+            fbox(de, fr, hx - 0.01, hx + 0.01, hh - 0.01, hh + 0.01, D + 0.022, D + 0.05, 'metal_sill', sides=True)
+        fbox(de, fr, x0_ + 0.02, x1_ - 0.02, 0.5, 0.66, D + 0.022, D + 0.03, 'metal_sill')
+    # --- фрамуга: брус, стекло, переплёт «солнцем» ---
+    cbox(de, fr, ac - 0.95, ac + 0.95, 3.12, HS + 0.06, D - 0.02, D + 0.04, 'door_wood', ch=0.01)
+    arc_pts = [(ac + 0.95*math.cos(math.pi*j/24), HS + 0.06 + 0.95*math.sin(math.pi*j/24), D - 0.01) for j in range(25)]
+    fquad(de, fr, arc_pts, (0, 0, 1), 'glass', uv='box')
+    for j in range(1, 8):
+        a_ = math.pi * j / 8
+        x_, h_ = math.cos(a_), math.sin(a_)
+        # тонкий брусок от центра к дуге
+        cx, ch_ = ac + 0.15 * x_, HS + 0.06 + 0.15 * h_
+        ex, eh = ac + 0.93 * x_, HS + 0.06 + 0.93 * h_
+        px, ph = -h_ * 0.018, x_ * 0.018
+        fquad(de, fr, [(cx - px, ch_ - ph, D + 0.02), (ex - px, eh - ph, D + 0.02), (ex + px, eh + ph, D + 0.02), (cx + px, ch_ + ph, D + 0.02)], (0, 0, 1), 'door_wood', uv='box')
+    arc_band(de, fr, ac, HS + 0.06, 0.0, 0.16, D + 0.025, 'door_wood', seg=12)
+    arc_band(de, fr, ac, HS + 0.06, 0.90, 0.95, D + 0.025, 'door_wood', seg=24)
+    # --- наличник: два уступа, импосты, замковый камень ---
+    # внешний уступ (0.30 шириной, вынос 0.10), внутренний (0.14, вынос 0.16)
+    for (w0, w1, o) in ((0.95, 1.10, 0.16), (1.10, 1.42, 0.10)):
+        cbox(sh, fr, ac - w1, ac - w0, 0.5, HS, 0.0, o, 'granite', ch=0.012)
+        cbox(sh, fr, ac + w0, ac + w1, 0.5, HS, 0.0, o, 'granite', ch=0.012)
+        arc_band(sh, fr, ac, HS, w0, w1, o, 'granite')
+        arc_rim(sh, fr, ac, HS, w1, 0.0, o, 'granite')
+        arc_rim(sh, fr, ac, HS, w0, 0.0, o, 'granite', inner=True)
+    # импосты (пята арки) — выступающие плиты
+    for sx in (-1, 1):
+        a0_ = ac + 0.95 if sx > 0 else ac - 1.47
+        cbox(sh, fr, a0_, a0_ + 0.52, HS - 0.16, HS, 0.0, 0.21, 'granite', ch=0.015)
+    # замковый камень
+    kh = HS + 0.95
+    fquad(sh, fr, [(ac - 0.17, kh - 0.05, 0.24), (ac + 0.17, kh - 0.05, 0.24), (ac + 0.24, kh + 0.52, 0.24), (ac - 0.24, kh + 0.52, 0.24)], (0, 0, 1), 'granite', uv='box')
+    for (pa, pb, n) in (((ac - 0.17, kh - 0.05), (ac - 0.24, kh + 0.52), (-1, 0, 0)), ((ac + 0.24, kh + 0.52), (ac + 0.17, kh - 0.05), (1, 0, 0)),
+                        ((ac - 0.24, kh + 0.52), (ac + 0.24, kh + 0.52), (0, 1, 0)), ((ac + 0.17, kh - 0.05), (ac - 0.17, kh - 0.05), (0, -1, 0))):
+        fquad(sh, fr, [(pa[0], pa[1], 0.0), (pb[0], pb[1], 0.0), (pb[0], pb[1], 0.24), (pa[0], pa[1], 0.24)], n, 'granite', uv='box')
+    # карниз-сандрик над порталом
+    cbox(sh, fr, ac - 1.75, ac + 1.75, HS + 1.62, HS + 1.78, 0.0, 0.32, 'granite', ch=0.02)
+    cbox(sh, fr, ac - 1.62, ac + 1.62, HS + 1.50, HS + 1.62, 0.0, 0.22, 'granite', ch=0.015)
+    # --- ступени и тумбы ---
+    for k in range(3):
+        cbox(sh, fr, ac - 1.7 - k*0.12, ac + 1.7 + k*0.12, -0.4, 0.5 - k*0.15, 0.0, 0.45 + k*0.36, 'granite', ch=0.012)
+    for sx in (-1, 1):
+        cbox(sh, fr, ac + sx*1.78 - 0.2, ac + sx*1.78 + 0.2, 0.0, 1.05, 0.0, 1.25, 'granite', ch=0.02)
+        cbox(sh, fr, ac + sx*1.78 - 0.25, ac + sx*1.78 + 0.25, 1.05, 1.17, -0.02, 1.3, 'granite', ch=0.02)
+    # фонарь над дверью (бра) — тёмный металл с матовым плафоном
+    fbox(sh, fr, ac - 0.05, ac + 0.05, HS + 1.22, HS + 1.42, 0.0, 0.32, 'metal_dark')
+    cbox(sh, fr, ac - 0.11, ac + 0.11, HS + 0.98, HS + 1.24, 0.22, 0.44, 'pvc', ch=0.03)
+
 def build():
     sh = MB('oblrada_shell'); de = MB('oblrada_detail')
     L_PAV = 15.9; X_R = 99.8; D_MID = 1.25
@@ -521,7 +606,7 @@ def build():
         bay = L / bays
         if door_bay is not None:
             ac = (door_bay + 0.5) * bay
-            hg.append(dict(a0=ac - 0.95, a1=ac + 0.95, h0=0.5, h1=4.3, kind='arch', depth=0.45, rev_mat='granite'))
+            hg.append(dict(a0=ac - 0.95, a1=ac + 0.95, h0=0.5, h1=4.3, kind='arch', depth=0.62, rev_mat='granite'))
         wall(sh, fr, 0, L, Z_PL, Z_G, hg, 'stone_rust'); build_windows(sh, de, fr, hg)
         # подвальные окошки в цоколе
         for i in range(bays):
@@ -531,23 +616,7 @@ def build():
             fbox(de, fr, ac - 0.42, ac + 0.42, 0.25, 0.72, 0.105, 0.115, 'metal_dark', sides=False, top=False, bottom=False)
         if door_bay is not None:
             ac = (door_bay + 0.5) * bay
-            # дверь, обрамление, ступени с балюстрадой
-            for (x0_, x1_) in ((ac - 0.95, ac - 0.01), (ac + 0.01, ac + 0.95)):
-                fbox(de, fr, x0_, x1_, 0.5, 3.35, -0.47, -0.41, 'door_wood', sides=False, bottom=False)
-                for (z0, z1) in ((0.7, 1.6), (1.8, 2.7), (2.85, 3.2)):
-                    cbox(de, fr, x0_ + 0.1, x1_ - 0.1, z0, z1, -0.41, -0.38, 'door_wood', ch=0.01)
-            arc_pts = [(ac + 0.92*math.cos(math.pi*j/16), 3.35 + 0.92*math.sin(math.pi*j/16), -0.43) for j in range(17)]
-            fquad(de, fr, arc_pts, (0,0,1), 'glass', uv='box')
-            for j in range(18):
-                a_ = math.pi*j/18; b_ = math.pi*(j+1)/18; r0, r1 = 0.95, 1.35
-                fquad(sh, fr, [(ac + r0*math.cos(a_), 3.35 + r0*math.sin(a_), 0.08), (ac + r0*math.cos(b_), 3.35 + r0*math.sin(b_), 0.08),
-                               (ac + r1*math.cos(b_), 3.35 + r1*math.sin(b_), 0.08), (ac + r1*math.cos(a_), 3.35 + r1*math.sin(a_), 0.08)], (0,0,1), 'granite', uv='box')
-            cbox(sh, fr, ac - 1.35, ac - 0.95, 0.0, 3.35, 0.0, 0.08, 'granite', ch=0.01)
-            cbox(sh, fr, ac + 0.95, ac + 1.35, 0.0, 3.35, 0.0, 0.08, 'granite', ch=0.01)
-            for k in range(3):
-                cbox(sh, fr, ac - 1.6 - k*0.1, ac + 1.6 + k*0.1, -0.4, 0.5 - k*0.15, 0.0, 0.4 + k*0.35, 'granite', ch=0.01)
-            for sx in (-1, 1):
-                cbox(sh, fr, ac + sx*1.6 - 0.15, ac + sx*1.6 + 0.15, 0.0, 1.35, 0.0, 1.1, 'granite', ch=0.015)
+            side_portal(sh, de, fr, ac)
         if pil:
             for i in range(bays + 1):
                 a = i * bay

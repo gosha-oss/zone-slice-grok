@@ -28,3 +28,8 @@ textures/pilot/lawn_blades.png
 textures/trees/*.png
 textures/pilot/lawn_ph.jpg
 textures/pilot/sobornaya_lawn_map.png
+# фотосканы Poly Haven (CC0) — исходники и готовые текстуры собираются скриптами tools/trees/ph_*.py, tools/sky/hdri_prep.py
+textures/pilot/scan_*.png
+textures/pilot/bed_soil_ph_*
+world/sky/*.hdr
+textures/trees/*_clusters.png

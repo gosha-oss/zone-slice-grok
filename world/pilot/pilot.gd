@@ -35,7 +35,14 @@ const BUILDINGS := [
 
 ## Площади пилота: прямоугольник в осях площади (s вдоль фасада, d от него), внутри — только модель.
 const AREAS := [
-	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": -8.05, "s1": 110.3, "d0": 0.3, "d1": 74.55},
+	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": -12.5, "s1": 113.5, "d0": 0.3, "d1": 74.55},
+	# левый бок здания до ул. Байди Вишневецького и полоса за задней стеной слева (всё — в модели площади)
+	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": -12.5, "s1": 0.0, "d0": -55.3, "d1": 0.3},
+	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": 0.0, "s1": 16.0, "d0": -55.3, "d1": -51.3},
+	# правый бок здания до ул. Мірошниченка (тротуар у стены, газон откосом, тротуар улицы — в модели площади)
+	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": 99.8, "s1": 113.5, "d0": -55.3, "d1": 0.3},
+	# за задней стеной здания до заднего проезда (полоса по высоте проезда — в модели площади)
+	{"origin": Vector2(705.5, -1121.6), "u": Vector2(0.7563498, 0.6541674), "s0": 84.0, "s1": 99.8, "d0": -55.3, "d1": -51.3},
 ]
 
 ## Деревья на газонах площади (своя модель молодой липы linden_young.glb, ~6.5 м, как на фото 2015 г.):
@@ -44,6 +51,9 @@ const TREES := [
 	[5.0, 31.0, 0.12, 32], [13.0, 31.0, 0.12, 32], [21.0, 31.0, 0.12, 32], [29.0, 31.0, 0.12, 32], [37.0, 31.0, 0.12, 32],
 	[62.0, 31.0, 0.12, 32], [70.0, 31.0, 0.12, 32], [78.0, 31.0, 0.12, 32], [86.0, 31.0, 0.12, 32], [94.0, 31.0, 0.12, 32],
 	[8.0, 50.0, -0.25, 32], [16.0, 56.0, -0.33, 32], [84.0, 40.0, -0.08, 32], [91.0, 52.0, -0.22, 32],
+	# газоны-откосы справа (у ул. Мірошниченка): перед зданием и сбоку; высота — земля откоса в этой точке
+	[106.8, 29.5, 0.64, 32], [107.2, 37.5, 0.47, 32], [106.6, 45.5, 0.08, 32], [107.0, 53.5, -0.07, 32],
+	[106.9, -7.0, 1.17, 32], [107.3, -16.0, 1.26, 32], [106.7, -25.0, 1.06, 32], [107.1, -45.5, 1.55, 32],
 ]
 ## Фонари площади: [s, d] — свет ночью (шары светятся, ближние дают настоящий источник)
 const LAMPS := [[1.9, 25.7], [2.0, 37.6], [2.2, 43.2], [2.0, 60.8], [22.6, 60.8], [22.6, 46.8], [22.6, 33.2], [40.6, 33.0],
@@ -63,7 +73,7 @@ const MATS := {
 	"roof_metal": {"tex": "roof", "color": Color(0.46, 0.47, 0.46), "recolor": 1.0, "tex_meters": 2.5, "metallic": 0.35, "roughness": 0.6, "rough_tex": 0.5, "dirt_streaks": 0.0, "dirt_ground": 0.0},
 	"brick": {"tex": "brick", "tex_meters": 1.2},
 	"court_ground": {"tex": "asphalt", "color": Color(0.36, 0.36, 0.35), "recolor": 1.0, "tex_meters": 3.0, "dirt_streaks": 0.0, "dirt_ground": 0.0},
-	"door_wood": {"tex": "wood", "color": Color(0.36, 0.22, 0.12), "recolor": 1.0, "tex_meters": 1.0, "roughness": 0.5, "rough_tex": 0.4, "dirt_ao": 0.2},
+	"door_wood": {"color": Color(0.27, 0.15, 0.08), "roughness": 0.34, "dirt_streaks": 0.0, "dirt_ground": 0.15, "dirt_ao": 0.25},   # дуб под лаком: гладкий, тёмный (филёнки читаются светом, без «досок»)
 	"pvc": {"color": Color(0.87, 0.87, 0.85), "roughness": 0.42, "dirt_streaks": 0.12, "dirt_ground": 0.0, "dirt_ao": 0.0},
 	"wood_frame": {"color": Color(0.31, 0.20, 0.12), "roughness": 0.62, "dirt_ground": 0.0, "dirt_ao": 0.0},
 	"metal_sill": {"color": Color(0.62, 0.63, 0.62), "roughness": 0.45, "metallic": 0.55, "dirt_streaks": 0.25, "dirt_ground": 0.0, "dirt_ao": 0.0},
@@ -82,11 +92,13 @@ const MATS := {
 	"sq_curb_red": {"shader": "ground", "pattern": 3, "a": "granite_red", "tint_a": Color(0.95, 0.85, 0.82), "tex_m": 1.0, "rough": 0.32, "dirt": 0.3, "macro": 0.04},
 	"sq_basin": {"shader": "ground", "pattern": 3, "a": "granite", "tint_a": Color(0.45, 0.47, 0.46), "tex_m": 1.0, "rough": 0.4, "dirt": 0.2, "wet": 0.7},
 	"sq_lawn": {"shader": "ground", "pattern": 3, "a": "lawn", "tex_m": 2.4, "rough": 0.92, "nrm_k": 0.7, "macro": 0.16, "dirt": 0.15, "dirt_col": Color(0.36, 0.33, 0.20)},
-	"sq_flowers": {"shader": "ground", "pattern": 3, "a": "bed_soil", "tex_m": 0.5, "rough": 0.9, "nrm_k": 0.9, "macro": 0.10, "dirt": 0.0},   # земля клумбы (сверху — кустики бегонии, pilot_green.gd)
+	"sq_flowers": {"shader": "ground", "pattern": 3, "a": "bed_soil_ph", "tex_m": 0.9, "rough": 0.9, "nrm_k": 1.1, "macro": 0.10, "dirt": 0.0},   # земля клумбы — фотоскан Poly Haven farm_soil (CC0); сверху — бегонии (pilot_green.gd)
 	"sq_lamp": {"color": Color(0.86, 0.86, 0.84), "roughness": 0.42, "metallic": 0.2, "dirt_streaks": 0.15, "dirt_ground": 0.25, "dirt_ao": 0.2},
 	"sq_iron": {"color": Color(0.07, 0.07, 0.07), "roughness": 0.55, "metallic": 0.4, "dirt_streaks": 0.0, "dirt_ground": 0.1, "dirt_ao": 0.0},
 	"sq_wood": {"tex": "wood", "color": Color(0.40, 0.25, 0.13), "recolor": 1.0, "tex_meters": 1.0, "roughness": 0.6, "rough_tex": 0.4, "dirt_ao": 0.2, "dirt_streaks": 0.0},
 	"sq_urn": {"color": Color(0.52, 0.09, 0.07), "roughness": 0.5, "metallic": 0.3, "dirt_streaks": 0.2, "dirt_ground": 0.3, "dirt_ao": 0.1},
+	"sq_steel": {"color": Color(0.17, 0.18, 0.19), "roughness": 0.45, "metallic": 0.55, "dirt_streaks": 0.15, "dirt_ground": 0.25, "dirt_ao": 0.2},   # трубы остановки (антрацит)
+	"sq_adpanel": {"color": Color(0.86, 0.86, 0.84), "roughness": 0.18, "dirt_streaks": 0.1, "dirt_ground": 0.0, "dirt_ao": 0.0},   # пустой световой короб
 	"sq_roof": {"color": Color(0.24, 0.26, 0.27), "roughness": 0.5, "metallic": 0.4, "dirt_streaks": 0.0, "dirt_ground": 0.0, "dirt_ao": 0.0},
 	"clock_face": {"tex": "clock.png", "tex_meters": 1.0, "flip_v": 0.0, "roughness": 0.35, "rough_tex": 0.0, "dirt_streaks": 0.0, "dirt_ground": 0.0, "dirt_ao": 0.0, "normal_strength": 0.0},
 }
@@ -96,6 +108,59 @@ const FOOTPRINTS := [
 	[Vector2(705.5, -1121.6), Vector2(712.4, -1115.6), Vector2(717.5, -1111.2), Vector2(718.4, -1112.1), Vector2(744.0, -1089.9), Vector2(769.6, -1067.8), Vector2(768.8, -1066.8), Vector2(781.0, -1056.3), Vector2(814.7, -1095.0), Vector2(802.7, -1105.4), Vector2(801.4, -1103.8), Vector2(795.5, -1108.7), Vector2(794.0, -1110.0), Vector2(791.0, -1112.7), Vector2(792.6, -1114.5), Vector2(794.2, -1116.3), Vector2(794.4, -1116.6), Vector2(789.5, -1120.8), Vector2(790.2, -1121.4), Vector2(792.4, -1124.7), Vector2(793.5, -1128.6), Vector2(793.5, -1132.6), Vector2(793.1, -1133.9), Vector2(792.4, -1136.4), Vector2(790.2, -1139.8), Vector2(787.1, -1142.4), Vector2(783.5, -1144.1), Vector2(780.3, -1144.5), Vector2(779.5, -1144.7), Vector2(775.5, -1144.1), Vector2(771.9, -1142.4), Vector2(768.8, -1139.8), Vector2(768.3, -1139.1), Vector2(767.2, -1140.1), Vector2(763.2, -1143.5), Vector2(759.9, -1139.5), Vector2(757.6, -1141.5), Vector2(755.3, -1143.6), Vector2(750.0, -1148.1), Vector2(751.4, -1149.8), Vector2(739.2, -1160.4)],
 ]
 const FOOT_RECTS := [Rect2(704.5, -1161.4, 111.2, 106.1)]
+
+## Земля за Обласною радою (09.12): площадка под зданием опущена до уровня входа, а задние проезды (по данным города)
+## идут на 0,3–2,2 м выше — за ними была земля на дне и чёрные «юбки» проездов высотой в метр-два. Здесь земля за
+## проездами поднимается к их уровню (на 10 см ниже) и за 14 м плавно возвращается к прежней. Внутри площади и здания —
+## без изменений (там своя модель). Таблицы — высоты осей проездов от уровня входа (s — вдоль фасада).
+const REAR_R := [[76.6, 0.35], [81.5, 0.45], [86.5, 0.57], [91.4, 0.74], [96.3, 0.95], [101.2, 1.21], [105.2, 1.43],
+	[109.1, 1.69], [113.0, 1.95], [116.9, 2.20], [122.0, 2.3]]
+const REAR_L := [[-26.0, 0.40], [-18.74, 0.36], [-14.09, 0.35], [-9.48, 0.33], [-5.40, 0.31], [-1.37, 0.30], [3.59, 0.27],
+	[8.51, 0.25], [13.43, 0.23], [18.35, 0.21], [24.0, 0.20]]
+
+static func _interp(tab: Array, x: float) -> float:
+	if x <= float(tab[0][0]):
+		return float(tab[0][1])
+	for k in range(1, tab.size()):
+		if x <= float(tab[k][0]):
+			var a: Array = tab[k - 1]
+			var b: Array = tab[k]
+			return lerpf(float(a[1]), float(b[1]), (x - float(a[0])) / maxf(0.001, float(b[0]) - float(a[0])))
+	return float(tab[tab.size() - 1][1])
+
+static func patch_terrain() -> void:
+	var D := CityData
+	var o := Vector2(705.5, -1121.6)
+	var uu := Vector2(0.7563498, 0.6541674)
+	var y0 := 31.70
+	var changed := 0
+	for patch: Array in [[REAR_R, 70.0, 124.0], [REAR_L, -28.0, 24.0]]:
+		var tab: Array = patch[0]
+		var sa: float = patch[1]
+		var sb: float = patch[2]
+		# рамка участка в клетках сетки
+		var mn := Vector2(INF, INF); var mx := Vector2(-INF, -INF)
+		for sv in [sa, sb]:
+			for dv in [-54.0, -82.0]:
+				var w := o + uu * float(sv) + Vector2(-uu.y, uu.x) * float(dv)
+				mn = mn.min(w); mx = mx.max(w)
+		for j in range(int(floor((mn.y - D.z0) / D.CELL)), int(ceil((mx.y - D.z0) / D.CELL)) + 1):
+			for i in range(int(floor((mn.x - D.x0) / D.CELL)), int(ceil((mx.x - D.x0) / D.CELL)) + 1):
+				if i < 0 or j < 0 or i >= D.grid_w or j >= D.grid_h:
+					continue
+				var r := Vector2(D.x0 + i * D.CELL, D.z0 + j * D.CELL) - o
+				var s := r.dot(uu)
+				var d := r.dot(Vector2(-uu.y, uu.x))
+				var w := smoothstep(0.0, 1.0, (-54.0 - d) / 2.0) * smoothstep(0.0, 1.0, (d + 80.0) / 14.0)
+				w *= smoothstep(0.0, 1.0, (s - sa) / 6.0) * smoothstep(0.0, 1.0, (sb - s) / 6.0)
+				if w <= 0.001:
+					continue
+				var k := (j * D.grid_w + i) * 2
+				var h := D.heights.decode_s16(k) * 0.01
+				var t := y0 + _interp(tab, s) - 0.10
+				D.heights.encode_s16(k, int(round(lerpf(h, t, w) * 100.0)))
+				changed += 1
+	print("земля за Обласною радою: поправлено клеток ", changed)
 
 ## Точка внутри площади пилота? (квадраты города там ничего своего не строят). Из потоков — только константы.
 static func clears(x: float, z: float) -> bool:
@@ -193,7 +258,7 @@ func _material(mname: String, with_ao: bool, ao_tex: Texture2D, base_y: float) -
 		gm.rim = 0.4
 		_globes.append(gm)
 		return gm
-	if mname == "sq_lawn":
+	if mname == "sq_lawn" or mname == "sq_bank":   # газон и газон-откос справа — землю и траву рисует pilot_green.gd
 		return PilotGreen.lawn_base_material()          # подложка объёмного газона (вдали — фото газона)
 	if MATS.has(mname) and MATS[mname].get("shader", "") == "ground":
 		return _ground_mat(MATS[mname], with_ao)

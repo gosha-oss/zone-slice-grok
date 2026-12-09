@@ -14,7 +14,9 @@ ROOT = os.environ.get("GAME_ROOT") or r"E:\AI_Workspace\01_PROJECTS\Active\Games
 SRC = os.path.join(ROOT, "03_source_assets", "blender", "pilot")
 LV = json.load(open(os.path.join(SRC, "sobornaya_levels.json"), encoding="utf-8"))
 
-S0, S1 = LV["s0"], LV["s1"]          # края площади вдоль фасада
+S0, S1 = LV["s0"], LV["s1"]          # края площади вдоль фасада (S0 ниже переопределён: до бордюра ул. Байди Вишневецького)
+SL = -11.97                           # ближний край ул. Байди Вишневецького (ось s ≈ −18,72, ширина 13,5)
+S0 = SL + 0.18                        # тротуар площади слева — до бордюра улицы (раньше −8,05: между ним и улицей был обрыв)
 D1 = LV["d1"]                         # край у бульвара (бордюр проезжей части)
 Z_SW = 0.12                           # тротуар у здания
 Z_ST = LV["z_strip"]                  # полоса плитки за дорогой
@@ -31,28 +33,51 @@ def interp(tab, x):
         if x <= x1: return z0 + (z1 - z0) * (x - x0) / max(1e-6, x1 - x0)
     return tab[-1][1]
 
-def z_road(s):
-    """дорога вдоль фасада: ровно у здания, у концов — пандус к улицам"""
-    lf, rf = LV["ramp_left_from"], LV["ramp_right_from"]
-    if s < lf: return LV["road_left"] * (lf - s) / (lf - S0)
-    if s > rf: return LV["road_right"] * (s - rf) / (S1 - rf)
+def smooth(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3.0 - 2.0 * t)
+
+RMP = 95.0                    # справа пандус проезда начинается у угла фасада (раньше 92 → тротуар у угла был выше)
+
+def z_road(s, d=12.0):
+    """дорога вдоль фасада: ровно у здания, у концов — пандус к улицам (справа — до самого края ул. Мірошниченка)"""
+    lf = LV["ramp_left_from"]
+    if s < lf: return zl(d) * smooth((lf - s) / (lf - SL))
+    if s > RMP: return zc(d) * smooth((s - RMP) / (S2 - RMP))
     return 0.0
 
-def z_ap(s, d=0.0):
+def z_ap(s, d=3.0):
     """тротуар у здания: не ниже входа, у дороги-пандуса — на бордюр выше неё; за углами здания — к улицам"""
     if s < 0.0:
-        a = z_ap(0.0); b = z_road(S0) + 0.12
+        a = z_ap(0.0); b = z_road(S0, d) + 0.12
         return a + (b - a) * (s / S0)
-    if s > 100.0:
-        a = z_ap(100.0); b = z_road(S1) + 0.12
-        return a + (b - a) * ((s - 100.0) / (S1 - 100.0))
-    return max(Z_SW, z_road(s) + 0.12)
+    return max(Z_SW, z_road(s, d) + 0.12)
 
 def z_front_edge(s):          # верх тротуара у бордюра бульвара
     return interp(LV["boul"], s) + 0.15
 
-def z_left_edge(d):           # наружный край слева (тротуар ул. Байди Вишневецького)
-    return interp(LV["left"], d)
+def z_left_edge(d):           # наружный край слева — тротуар ул. Байди Вишневецького у бордюра
+    return EL(d)
+
+LROAD = [[-57.2, 0.37], [-52.9, 0.27], [-48.5, 0.18], [-44.1, 0.11], [-39.8, 0.05], [-35.4, -0.01], [-31.0, -0.05],
+         [-26.7, -0.10], [-23.2, -0.14], [-19.7, -0.17], [-14.9, -0.22], [-10.0, -0.27], [-5.1, -0.33], [-2.6, -0.36],
+         [0.0, -0.40], [4.4, -0.46], [8.9, -0.52], [13.4, -0.58], [17.9, -0.64], [22.3, -0.68], [26.7, -0.71], [31.1, -0.73],
+         [35.5, -0.72], [40.1, -0.71], [44.7, -0.69], [49.2, -0.65], [53.8, -0.61], [58.3, -0.57], [62.8, -0.52], [67.4, -0.47],
+         [71.6, -0.42], [75.9, -0.37], [78.5, -0.34]]       # ул. Байди Вишневецького по данным города (в игре ровная поперёк)
+REAR_L = [[-18.74, 0.36], [-14.09, 0.35], [-9.48, 0.33], [-5.40, 0.31], [-1.37, 0.30], [3.59, 0.27], [8.51, 0.25],
+          [13.43, 0.23], [18.35, 0.21]]                     # задний проезд слева (ось d ≈ −57,2)
+
+def zl(d):
+    return interp(LROAD, d)
+
+def z_rear_l(s):
+    return interp(REAR_L, s)
+
+def EL(d):                    # верх тротуара слева у бордюра (15 см над дорогой); у заднего проезда — съезд
+    e = zl(d) + 0.15
+    if d < -49.0:
+        e += (z_rear_l(SL + 1.0) + 0.02 - e) * smooth((-49.0 - d) / (-49.0 - (-55.3)))
+    return e
 
 def z_right_edge(d):
     return interp(LV["right"], d)
@@ -62,6 +87,83 @@ def z_inner_side(d):          # проектный уровень у края г
     if d >= D_LW: return Z_F
     t = (d - D_ST) / (D_LW - D_ST)
     return Z_ST + (Z_F - Z_ST) * t
+
+# ул. Мірошниченка справа: ось дороги s ≈ 116.5, ширина 6.75 → ближний край S2 ≈ 113.1.
+# Высоты оси по данным города (sobornaya_levels.py, тот же источник), край — на 6 см ниже оси (поперечный уклон).
+S2 = 113.0
+MIRO = [[-57.0, 2.20], [-52.0, 2.16], [-42.0, 2.05], [-32.1, 2.02], [-22.0, 2.01], [-17.0, 2.0], [-12.0, 1.97], [-7.1, 1.94], [-2.1, 1.89],
+        [2.9, 1.81], [7.7, 1.72], [12.5, 1.61], [17.2, 1.49], [22.2, 1.33], [27.3, 1.19], [32.2, 1.02], [37.2, 0.87],
+        [42.3, 0.71], [47.2, 0.57], [52.2, 0.44], [57.2, 0.33], [62.3, 0.25], [67.2, 0.20], [70.8, 0.18], [74.3, 0.18], [77.0, 0.19]]
+def zc(d):                    # верх ул. Мірошниченка (в игре дорога ровная поперёк — край на высоте оси)
+    return interp(MIRO, d)
+
+# ---------- правая сторона до ул. Мірошниченка (09.12, третий заход) ----------
+# Улица справа выше площади (у фасада на 1,9 м, у бульвара на 0,3–1,4 м). Раньше тротуар площади кончался у S1 = 110,3
+# на уровне площади, а между ним и дорогой были обрывы и чёрные щели («каша» в правом углу). Теперь справа, как в жизни
+# на склоне: внутренняя дорожка на уровне площади → газон-откос → тротуар улицы на её уровне → бордюр → лоток у дороги.
+# Сбоку от здания (d < 0) — то же: тротуар у стены (у бокового портала — на уровне низа ступеней), откос, тротуар улицы.
+# Сзади — полоса до заднего проезда (по его высоте). Все поверхности считаются из одних функций — стыки без ступенек.
+R_IN = 102.4                  # внутренняя дорожка (и тротуар у стены) — до этой линии
+R_B0, R_B1 = R_IN + 0.18, S2 - 1.9     # газон-откос между гранитными бортами
+R_ST = R_B1 + 0.18            # тротуар улицы от этой линии до бордюра (S2 − 0,18)
+S_W = 99.8                    # правая стена здания
+D_RW = -51.3                  # задняя стена здания
+D_B = -55.3                   # ближний край заднего проезда
+PORTAL_Z = 0.05               # земля у бокового портала (низ его ступеней)
+REAR = [[76.6, 0.35], [81.5, 0.45], [86.5, 0.57], [91.4, 0.74], [96.3, 0.95], [101.2, 1.21], [105.2, 1.43],
+        [109.1, 1.69], [113.0, 1.95], [116.9, 2.20]]     # задний проезд (ось d ≈ −57) по данным города
+
+def z_rear(s):
+    return interp(REAR, s)
+
+def E(d):                     # верх тротуара улицы (= верх бордюра, на 15 см выше дороги)
+    e = zc(d) + 0.15
+    if d < -49.0:             # у заднего проезда тротуар опускается на съезд
+        e += (z_rear(S2 - 1.0) + 0.02 - e) * smooth((-49.0 - d) / (-49.0 - D_B))
+    return e
+
+def Iw(d):                    # внутренняя дорожка справа от газона площади — уровень площади
+    return Z_ST if d <= D_ST else z_inner_side(d)
+
+def Wi(s, d):                 # внутренняя дорожка: у проезда поднимается к его бордюру (8 % от проезда)
+    base = Iw(d)
+    up = z_road(s, D_RD) + 0.15 - 0.08 * max(0.0, d - (D_RD + 0.18))
+    return base + max(0.0, up - base) * smooth((s - 99.1) / 1.5)
+
+def Gb(s, d):                 # земля откоса перед зданием (между внутренней дорожкой и тротуаром улицы)
+    a = Wi(R_IN, d); b = E(d)
+    g = a + (b - a) * smooth((s - R_IN) / (R_ST - R_IN))
+    return max(g, z_road(s, D_RD) + 0.12 - 0.30 * max(0.0, d - (D_RD + 0.18)))   # у проезда — не ниже его бордюра
+
+def Lw(s, d):                 # тротуар у правой стены здания
+    if d >= -10.0:
+        return PORTAL_Z + (z_ap(s, 0.0) - PORTAL_Z) * smooth((d + 10.0) / 10.0)
+    if d >= -38.5:
+        return PORTAL_Z
+    t = min(1.0, (-38.5 - d) / (-38.5 - D_RW))
+    return PORTAL_Z + (z_rear(s) - PORTAL_Z) * t
+
+def Gf(s, d):                 # земля откоса сбоку от здания
+    a = Lw(R_IN, d); b = E(d)
+    g = a + (b - a) * smooth((s - R_IN) / (R_ST - R_IN))
+    return g + (z_ap(s, 0.0) - g) * smooth((d + 6.0) / 6.0)       # к фасаду — к уровню тротуара фасада
+
+def G(s, d):                  # уровень земли/мощения по всей правой полосе
+    if d < 0.0:
+        if s <= R_IN: return Lw(s, d)
+        if s >= R_ST: return E(d)
+        return Gf(s, d)
+    if s <= R_IN: return Wi(s, d)
+    if s >= R_ST: return E(d)
+    return Gb(s, d)
+
+def bank_k(s):                # 1 над газоном, 0 над дорожками (бортик газона плавно поднимается за 18 см)
+    return smooth((s - R_IN) / 0.18) * smooth((R_ST - s) / 0.18)
+
+def z_front_r(s, d):          # тротуар у бульвара справа от газона: от правой полосы к бордюру бульвара
+    t = (d - D_LW) / (D1 - D_LW)
+    a = G(s, D_LW)
+    return a + (z_front_edge(s) - a) * t
 
 def z_lawn(d):
     t = min(1.0, max(0.0, (d - D_ST) / (D_LW - D_ST)))
@@ -166,36 +268,95 @@ LAMPS = LV["lamps"]
 def build():
     gr = MB("sobor_ground"); pr = MB("sobor_props")
     # 1. тротуар у здания (гранитные плиты) с бордюром к дороге
-    block(gr, S0, S1, 0.0, D_AP - 0.15, z_ap, "sq_apron", sides=(1, 1, 1, 1))
-    block(gr, S0, S1, D_AP - 0.15, D_AP, z_ap, "sq_curb", step=1.0, sides=(0, 1, 1, 1), grime=False)
-    # 2. проезд из брусчатки
-    block(gr, S0, S1, D_AP, D_RD, lambda s, d: z_road(s), "sq_setts", sides=(0, 1, 0, 1))
+    block(gr, S0, S2 - 0.18, 0.0, D_AP - 0.15, z_ap, "sq_apron", sides=(1, 1, 1, 1))
+    block(gr, S0, S2 - 0.18, D_AP - 0.15, D_AP, z_ap, "sq_curb", step=1.0, sides=(0, 1, 1, 1), grime=False)
+    # 2. проезд из брусчатки (справа — съездом до самой дороги, без бордюра, на 2 см выше неё)
+    block(gr, SL, S2, D_AP, D_RD, lambda s, d: z_road(s, d) + 0.02 * smooth((s - S2 + 1.0) / 1.0) + 0.02 * smooth((SL + 1.0 - s) / 1.0),
+          "sq_setts", sides=(0, 1, 0, 1))
     # 3. полоса плитки + бордюр
     def z_st(s, d):
-        if s < 0.6: return Z_ST + (max(z_road(s) + 0.15, z_left_edge(d)) - Z_ST) * min(1.0, (0.6 - s) / (0.6 - S0))
-        if s > 99.1: return Z_ST + (max(z_road(s) + 0.15, z_right_edge(d)) - Z_ST) * min(1.0, (s - 99.1) / (S1 - 99.1))
+        if s < 0.6: return Z_ST + (max(z_road(s, D_RD) + 0.15, z_left_edge(d)) - Z_ST) * min(1.0, (0.6 - s) / (0.6 - S0))
         return Z_ST
-    block(gr, S0, S1, D_RD, D_RD + 0.18, z_st, "sq_curb", step=1.0, sides=(1, 1, 0, 1), grime=False)
+    block(gr, S0, 99.1, D_RD, D_RD + 0.18, z_st, "sq_curb", step=1.0, sides=(1, 0, 0, 1), grime=False)
     block(gr, 0.6, 99.1, D_RD + 0.18, D_ST, z_st, "sq_paver", sides=(0, 0, 1, 0))
     # 4. боковые тротуары (слева и справа) — от проектного уровня к тротуарам улиц
     def z_side_l(s, d):
         t = (0.6 - s) / (0.6 - S0)
         return z_inner_side(d) + (z_left_edge(d) - z_inner_side(d)) * t
-    def z_side_r(s, d):
-        t = (s - 99.1) / (S1 - 99.1)
-        return z_inner_side(d) + (z_right_edge(d) - z_inner_side(d)) * t
     block(gr, S0, 0.6, D_RD + 0.18, D_LW, lambda s, d: z_side_l(s, d) if d >= D_ST else z_st(s, d), "sq_paver", sides=(0, 0, 0, 1))
-    block(gr, 99.1, S1, D_RD + 0.18, D_LW, lambda s, d: z_side_r(s, d) if d >= D_ST else z_st(s, d), "sq_paver", sides=(0, 1, 0, 0))
     # 5. тротуар у бульвара: от уровня Z_F к бордюру проезжей части
     def z_front(s, d):
         zin = Z_F
         if s < 0.6: zin = z_side_l(s, D_LW)
-        elif s > 99.1: zin = z_side_r(s, D_LW)
         t = (d - D_LW) / (D1 - D_LW)
         ze = z_front_edge(s)
         return zin + (ze - zin) * t
-    block(gr, S0, S1, D_LW, D1 - 0.18, z_front, "sq_paver", sides=(0, 1, 0, 1))
-    block(gr, S0, S1, D1 - 0.18, D1, lambda s, d: z_front_edge(s), "sq_curb", step=1.0, sides=(0, 1, 1, 1), grime=False)
+    block(gr, S0, 99.1, D_LW, D1 - 0.18, z_front, "sq_paver", sides=(0, 0, 0, 1))
+    block(gr, 99.1, S2 - 0.18, D_LW, D1 - 0.18, z_front_r, "sq_paver", sides=(0, 0, 0, 0))
+    block(gr, S0, S2, D1 - 0.18, D1, lambda s, d: z_front_edge(s), "sq_curb", step=1.0, sides=(0, 1, 1, 1), grime=False)
+    # 5в. слева сбоку от здания (d < 0): тротуар улицы, борт, газон, борт, тротуар у стены (у портала — низ его ступеней)
+    LW0 = -2.6                # тротуар у левой стены: от LW0 до стены (s = 0)
+    def LwL(s, d):
+        if d >= -10.0:
+            return PORTAL_Z + (z_ap(s, 0.0) - PORTAL_Z) * smooth((d + 10.0) / 10.0)
+        if d >= -38.5:
+            return PORTAL_Z
+        t = min(1.0, (-38.5 - d) / (-38.5 - D_RW))
+        return PORTAL_Z + (z_rear_l(s) - PORTAL_Z) * t
+    LB0, LB1 = S0 + 1.72, LW0 - 0.18          # газон между бортами
+    def GfL(s, d):
+        a = EL(d); b = LwL(LW0, d)
+        g = a + (b - a) * smooth((s - (S0 + 1.54)) / (LW0 - (S0 + 1.54)))
+        return g + (z_ap(s, 0.0) - g) * smooth((d + 6.0) / 6.0)
+    def GL(s, d):
+        if s >= LW0: return LwL(s, d)
+        if s <= S0 + 1.54: return EL(d)
+        return GfL(s, d)
+    def bank_kl(s):
+        return smooth((s - (S0 + 1.54)) / 0.18) * smooth((LW0 - s) / 0.18)
+    block(gr, S0, S0 + 1.54, D_RW, 0.0, lambda s, d: EL(d), "sq_paver", sides=(0, 0, 0, 0))
+    block(gr, S0 + 1.54, LB0, D_RW + 0.18, -0.18, lambda s, d: max(EL(d), GfL(LB0, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    top_grid(gr, LB0, LB1, D_RW + 0.18, -0.18, lambda s, d: GfL(s, d) + 0.08, "sq_bank", step=0.75, grime=False)
+    SLOPES_L[:] = [slope_grid(LB0, LB1, D_RW + 0.18, -0.18, GfL)]
+    block(gr, LB1, LW0, D_RW + 0.18, -0.18, lambda s, d: max(LwL(LW0, d), GfL(LB1, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    for (b0, b1, dd) in ((-0.18, 0.0, -0.18), (D_RW, D_RW + 0.18, D_RW + 0.18)):
+        block(gr, S0 + 1.54, LW0, b0, b1, lambda s, d, dd=dd: GL(s, dd) + 0.12 * bank_kl(s), "sq_curb", step=0.25, sides=(1, 0, 1, 0), grime=False)
+    block(gr, LW0, 0.0, D_RW, 0.0, LwL, "sq_apron", sides=(0, 0, 0, 0))
+    def z_back_l(s, d):
+        a = z_rear_l(s) if s > 0.0 else GL(s, D_RW)
+        return a + (z_rear_l(s) - 0.015 - a) * (D_RW - d) / (D_RW - D_B)
+    block(gr, S0, 16.0, D_B, D_RW, z_back_l, "sq_paver", sides=(1, 1, 0, 0))
+    for (b0, b1) in ((D_B, 0.0), (0.0, D_AP), (D_RD, D1 - 0.18)):
+        zf = (lambda s, d: EL(d)) if b1 <= D_LW else (lambda s, d: EL(d) if d <= D_LW else z_front(S0, d))
+        block(gr, SL, S0, b0, b1, zf, "sq_curb", step=1.0, sides=(0, 0, 0, 1), grime=False)
+    block(gr, SL - 0.7, SL, D_B, D1, lambda s, d: zl(d) - 0.02, "sq_setts", step=1.0, sides=(0, 0, 0, 0), grime=False)
+    # 5а. правая полоса перед зданием (d от проезда до бульвара): дорожка, борт, газон-откос, борт, тротуар улицы
+    block(gr, 99.1, R_IN, D_RD, D_RD + 0.18, lambda s, d: max(z_road(s, D_RD) + 0.15, G(s, D_RD + 0.18)), "sq_curb", step=0.5, sides=(1, 0, 0, 0), grime=False)
+    block(gr, R_IN, S2 - 0.18, D_RD, D_RD + 0.18, lambda s, d: max(z_road(s, D_RD) + 0.15, G(s, D_RD + 0.18) + 0.12 * bank_k(s)), "sq_curb", step=0.25, sides=(1, 0, 0, 0), grime=False)
+    block(gr, 99.1, R_IN, D_RD + 0.18, D_LW, G, "sq_paver", sides=(0, 0, 0, 0))
+    block(gr, R_IN, R_B0, D_RD + 0.18, D_LW - 0.18, lambda s, d: max(G(R_IN, d), Gb(R_B0, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    top_grid(gr, R_B0, R_B1, D_RD + 0.18, D_LW - 0.18, lambda s, d: Gb(s, d) + 0.08, "sq_bank", step=0.75, grime=False)
+    block(gr, R_B1, R_ST, D_RD + 0.18, D_LW - 0.18, lambda s, d: max(E(d), Gb(R_B1, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    block(gr, R_IN, R_ST, D_LW - 0.18, D_LW, lambda s, d: G(s, D_LW) + 0.12 * bank_k(s), "sq_curb", step=0.25, sides=(1, 0, 0, 0), grime=False)
+    block(gr, R_ST, S2 - 0.18, D_RD + 0.18, D_LW, lambda s, d: E(d), "sq_paver", sides=(0, 0, 0, 0))
+    # 5б. сбоку от здания (d < 0): тротуар у стены, борт, газон-откос, борт, тротуар улицы
+    block(gr, S_W, R_IN, D_RW, 0.0, G, "sq_apron", sides=(0, 0, 0, 0))
+    block(gr, R_IN, R_B0, D_RW + 0.18, -0.18, lambda s, d: max(Lw(R_IN, d), Gf(R_B0, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    top_grid(gr, R_B0, R_B1, D_RW + 0.18, -0.18, lambda s, d: Gf(s, d) + 0.08, "sq_bank", step=0.75, grime=False)
+    block(gr, R_B1, R_ST, D_RW + 0.18, -0.18, lambda s, d: max(E(d), Gf(R_B1, d)) + 0.12, "sq_curb", step=1.0, sides=(0, 1, 0, 1), grime=False)
+    for (b0, b1, dd) in ((-0.18, 0.0, -0.18), (D_RW, D_RW + 0.18, D_RW + 0.18)):
+        block(gr, R_IN, R_ST, b0, b1, lambda s, d, dd=dd: G(s, dd) + 0.12 * bank_k(s), "sq_curb", step=0.25, sides=(1, 0, 1, 0), grime=False)
+    block(gr, R_ST, S2 - 0.18, D_RW, 0.0, lambda s, d: E(d), "sq_paver", sides=(0, 0, 0, 0))
+    # сзади здания — полоса до заднего проезда (по его высоте, с плавным переходом к правой полосе)
+    def z_back(s, d):
+        a = z_rear(s) if s < S_W else G(s, D_RW)
+        return a + (z_rear(s) - 0.015 - a) * (D_RW - d) / (D_RW - D_B)
+    block(gr, 84.0, S2 - 0.18, D_B, D_RW, z_back, "sq_paver", sides=(1, 0, 0, 1))
+    # бордюр вдоль улицы (кроме съезда проезда) и лоток у дороги (закрывает щель до края асфальта: дорога в игре идёт не по линейке)
+    for (b0, b1) in ((D_B, 0.0), (0.0, D_AP), (D_RD, D1 - 0.18)):
+        zf = (lambda s, d: E(d)) if b1 <= D_LW else (lambda s, d: E(d) if d <= D_LW else z_front_r(S2 - 0.18, d))
+        block(gr, S2 - 0.18, S2, b0, b1, zf, "sq_curb", step=1.0, sides=(0, 1, 0, 0), grime=False)
+    block(gr, S2, S2 + 0.7, D_B, D1, lambda s, d: zc(d) - 0.02, "sq_setts", step=1.0, sides=(0, 0, 0, 0), grime=False)
     # 6. газоны: гранитный борт кольцом по контуру L-образных газонов, внутри — трава
     zb = lambda s, d: max(z_lawn(d) + 0.06, Z_P + 0.12)
     for (a0, a1, b0, b1) in CURBS:
@@ -377,16 +538,40 @@ def urn(mb, s, d, z):
     ring_faces(mb, s, d, 0.0, 0.15, z + 0.55, z + 0.55, "sq_iron", n=14)
 
 def shelter(mb, s, d):
-    """остановка: стальная рама, стекло сзади и с боков, скамья, козырёк"""
+    """остановка (типовая городская): рама из квадратной трубы цвета антрацит, стекло сзади и с боков в рамках,
+    плоская крыша с фризом, скамья из реек на кронштейнах, сбоку — световой короб (пустой белый, как бывает между
+    рекламами). Открыта к бульвару (+d). Раньше — тонкие чёрные палки и плита: издали читалась как забор."""
     z = zf_front_at(s, d)
-    W2, D2, H = 2.3, 0.85, 2.5
-    for (x, y) in ((-W2, -D2), (W2, -D2), (-W2, D2), (W2, D2)):
-        box(mb, s + x, d + y, z + H / 2, 0.04, 0.04, H / 2, "sq_iron")
-    box(mb, s, d, z + H + 0.05, W2 + 0.2, D2 + 0.25, 0.05, "sq_roof")
-    box(mb, s, d - D2, z + 0.15 + (H - 0.3) / 2, W2, 0.01, (H - 0.3) / 2, "sq_glass")
+    W2, D2, H = 2.4, 0.8, 2.45
+    T = 0.04                                   # полутолщина трубы 8×8 см
+    xs = (-W2, -W2 / 3, W2 / 3, W2)
+    for x in xs:                               # задние стойки (4) и передние угловые (2)
+        box(mb, s + x, d - D2, z + H / 2, T, T, H / 2, "sq_steel")
     for x in (-W2, W2):
-        box(mb, s + x, d, z + 0.15 + (H - 0.3) / 2, 0.01, D2, (H - 0.3) / 2, "sq_glass")
-    box(mb, s, d - D2 + 0.25, z + 0.45, W2 - 0.2, 0.18, 0.025, "sq_wood")
+        box(mb, s + x, d + D2, z + H / 2, T, T, H / 2, "sq_steel")
+    for zz in (0.12, H - 0.06):                # нижний и верхний ригели: сзади и по бокам
+        box(mb, s, d - D2, z + zz, W2, 0.025, 0.03, "sq_steel")
+        for x in (-W2, W2):
+            box(mb, s + x, d, z + zz, 0.025, D2, 0.03, "sq_steel")
+    gz0, gz1 = 0.16, H - 0.10                  # стекло: сзади три пролёта, сбоку слева — стекло, справа — короб
+    for x0, x1 in zip(xs, xs[1:]):
+        box(mb, s + (x0 + x1) / 2, d - D2, z + (gz0 + gz1) / 2, (x1 - x0) / 2 - T, 0.006, (gz1 - gz0) / 2, "sq_glass")
+    box(mb, s - W2, d, z + (gz0 + gz1) / 2, 0.006, D2 - T, (gz1 - gz0) / 2, "sq_glass")
+    # световой короб справа: рама и белое стекло с двух сторон
+    box(mb, s + W2, d + 0.05, z + 0.25 + 0.95, 0.07, 0.66, 0.97, "sq_steel")
+    for sx in (-1, 1):
+        box(mb, s + W2 + sx * 0.072, d + 0.05, z + 0.25 + 0.95, 0.004, 0.60, 0.90, "sq_adpanel")
+    # крыша: плита с фризом по краю, низ светлее
+    box(mb, s, d + 0.08, z + H + 0.03, W2 + 0.18, D2 + 0.28, 0.03, "sq_roof")
+    box(mb, s, d + D2 + 0.36, z + H - 0.02, W2 + 0.18, 0.02, 0.11, "sq_steel")
+    box(mb, s, d - D2 - 0.20, z + H - 0.0, W2 + 0.18, 0.02, 0.07, "sq_steel")
+    for x in (-W2 - 0.18, W2 + 0.18):
+        box(mb, s + x, d + 0.08, z + H - 0.01, 0.02, D2 + 0.28, 0.09, "sq_steel")
+    # скамья: два кронштейна и три рейки
+    for x in (-1.3, 1.3):
+        box(mb, s + x, d - D2 + 0.22, z + 0.22, 0.03, 0.17, 0.22, "sq_steel")
+    for k in range(3):
+        box(mb, s, d - D2 + 0.10 + k * 0.12, z + 0.46, 1.55, 0.045, 0.018, "sq_wood")
 
 def zf_front_at(s, d):
     t = (d - D_LW) / (D1 - D_LW)
@@ -426,12 +611,21 @@ def to_object(mb, coll, mat_cache):
     ob = bpy.data.objects.new(mb.name, me); coll.objects.link(ob)
     return ob
 
+SLOPES_L = []                 # газон слева сбоку от здания (заполняет build())
+
+def slope_grid(s0, s1, d0, d1, gf, step=0.5):
+    """газон-откос для травы в игре: прямоугольник и высоты поверхности газона (+8 см к земле) сеткой"""
+    ns = int(math.ceil((s1 - s0) / step)); nd = int(math.ceil((d1 - d0) / step))
+    z = [[round(gf(s0 + (s1 - s0) * i / ns, d0 + (d1 - d0) * j / nd) + 0.08, 4) for i in range(ns + 1)] for j in range(nd + 1)]
+    return {"s0": s0, "s1": s1, "d0": d0, "d1": d1, "ns": ns, "nd": nd, "z": z}
+
 def export_green():
     """Газоны и клумбы для игры (живая трава и кустики бегонии ставятся в Godot по этим формам)."""
     path = os.path.join(ROOT, "02_godot", "world", "pilot", "sobornaya_green.json")
     out = {"lawns": [list(r) for r in LAWN_IN], "beds": [list(r) for r in BEDS], "bed_exp": BED_EXP,
            "bed_rings_m": [[r[0] if r[0] is not None else -1.0, r[1]] for r in BED_RINGS],
-           "lawn_z": {"z0": Z_ST + 0.06, "z1": Z_F + 0.24, "d0": D_ST, "d1": D_LW}}
+           "lawn_z": {"z0": Z_ST + 0.06, "z1": Z_F + 0.24, "d0": D_ST, "d1": D_LW},
+           "slopes": [slope_grid(R_B0, R_B1, D_RD + 0.18, D_LW - 0.18, Gb), slope_grid(R_B0, R_B1, D_RW + 0.18, -0.18, Gf)] + SLOPES_L}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(out, open(path, "w", encoding="utf-8"), indent=1)
     return path

@@ -43,7 +43,7 @@ func _shot(name_: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out_dir.path_join(name_ + ".png"))
-	print("[autotest] снимок ", name_, " кадров/с ", Engine.get_frames_per_second(), " квадратов ", main.city.loaded.size(), " треуг ", main.city.tris_total, " деталей ", main.city.tris_detail, " нарисовано ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	print("[autotest] ", "%.0f с " % (Time.get_ticks_msec() / 1000.0), "снимок ", name_, " кадров/с ", Engine.get_frames_per_second(), " квадратов ", main.city.loaded.size(), " треуг ", main.city.tris_total, " деталей ", main.city.tris_detail, " нарисовано ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
 	print("[autotest] ", mem_line())
 
 func _goto(x: float, z: float, up: float, yaw_deg: float, pitch_deg: float, hour: float, fly: bool) -> void:

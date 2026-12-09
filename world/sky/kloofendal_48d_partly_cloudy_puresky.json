@@ -1,0 +1,13 @@
+{
+ "file": "kloofendal_48d_partly_cloudy_puresky.hdr",
+ "sun_u": 0.59504,
+ "sun_v": 0.23398,
+ "phi": 0.59713,
+ "sun_el_deg": 47.88,
+ "sky_avg": 0.4276,
+ "clouds_max": 4.442,
+ "clamp": 6.663,
+ "sun_share": 0.722,
+ "src": "kloofendal_48d_partly_cloudy_puresky_4k.hdr",
+ "license": "CC0, Poly Haven (polyhaven.com)"
+}

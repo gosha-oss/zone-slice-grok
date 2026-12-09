@@ -15,26 +15,44 @@ var look := 0
 @onready var moon: DirectionalLight3D = $Moon
 @onready var env_node: WorldEnvironment = $WorldEnvironment
 
-var _sky: ProceduralSkyMaterial
+## Небо днём — панорама настоящего неба (Poly Haven, CC0, world/sky/*.exr + .json от tools/sky/hdri_prep.py).
+const SKY_NAME := "kloofendal_48d_partly_cloudy_puresky"
+const SKY_AMB := 0.30         # средняя яркость неба над головой (с весом cos) — свет неба на газоне при солнце SUN_DAY
+var _sky: ShaderMaterial
+var _sky_info: Dictionary = {}
+var _rot_last := 1e9
 
 func _ready() -> void:
 	var env := Environment.new()
-	_sky = ProceduralSkyMaterial.new()
+	_sky = ShaderMaterial.new()
+	_sky.shader = load("res://world/sky/sky_hdri.gdshader")
+	var ip := "res://world/sky/%s.json" % SKY_NAME
+	if FileAccess.file_exists(ip) and not ("--nosky" in OS.get_cmdline_user_args()):
+		_sky_info = JSON.parse_string(FileAccess.get_file_as_string(ip))
+		_sky.set_shader_parameter("hdri", load("res://world/sky/" + String(_sky_info["file"])))
+		_sky.set_shader_parameter("energy", SKY_AMB / float(_sky_info["sky_avg"]))
+		_sky.set_shader_parameter("clamp_max", float(_sky_info["clamp"]))
 	var sky := Sky.new()
 	sky.sky_material = _sky
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL     # свет от неба пересчитывается за несколько кадров
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	# «как на фото» (06.12): рассеянный свет от неба (сверху голубее, у горизонта светлее — днём), мягкие тени,
 	# контактная тень в углах и в траве, лёгкая дымка вдали, плёночная кривая AgX, спокойнее цвет, зерно.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.3
+	env.tonemap_exposure = 2.3
+	env.tonemap_agx_white = 6.0          # белая точка ниже — полутона светлее, как на фото в солнечный день
+	env.tonemap_agx_contrast = 1.3
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 2.0
 	env.ssao_power = 1.5
 	env.ssao_detail = 0.8
 	env.ssao_light_affect = 0.25        # контактная тень видна и на солнце
+	env.ssil_enabled = "--ssil" in OS.get_cmdline_user_args()   # (выкл.: на слабых видеокартах дорого) отражённый свет: от светлой плитки и газона на цоколь, под карнизы
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
 	env.glow_enabled = true             # лёгкое свечение ярких мест (небо, блики)
 	env.glow_intensity = 0.35
 	env.glow_strength = 0.9
@@ -109,10 +127,7 @@ func _apply() -> void:
 	var hor_gold := Color(0.95, 0.60, 0.38)
 	var top := top_night.lerp(top_day, day)
 	var hor := hor_night.lerp(hor_day, day).lerp(hor_gold, golden * day * 0.7)
-	_sky.sky_top_color = top
-	_sky.sky_horizon_color = hor
-	_sky.ground_horizon_color = hor
-	_sky.ground_bottom_color = hor.darkened(0.4)
+	_set_sky(top, hor, day, golden, to_sun)
 	var env := env_node.environment
 	env.fog_light_color = hor
 	env.ambient_light_color = Color(0.13, 0.17, 0.30).lerp(Color(0.72, 0.78, 0.88), day)
@@ -150,16 +165,25 @@ func _apply_look() -> void:
 	sun.light_energy = sun_e
 	sun.light_color = sun_c
 	sun.shadow_enabled = shadows
-	_sky.sky_top_color = top
-	_sky.sky_horizon_color = hor
-	_sky.ground_horizon_color = hor
-	_sky.ground_bottom_color = hor.darkened(0.4)
+	_set_sky(top, hor, 1.0 if look != 2 else 0.0, 1.0 - smoothstep(0.0, 25.0, el), to_sun)
 	env.fog_light_color = hor
 	env.fog_density = fog
 	env.ambient_light_color = amb
 	env.ambient_light_sky_contribution = 0.85
 	env.ambient_light_energy = amb_e * 1.45
 	env.background_energy_multiplier = 1.0
+
+## Небо: панорама днём (повёрнута так, чтобы её солнце совпало с игровым), заливка ночью и в пасмурный «рабочий свет».
+func _set_sky(top: Color, hor: Color, day: float, golden: float, to_sun: Vector3) -> void:
+	_sky.set_shader_parameter("top_col", Vector3(top.r, top.g, top.b))
+	_sky.set_shader_parameter("hor_col", Vector3(hor.r, hor.g, hor.b))
+	_sky.set_shader_parameter("day_k", day if not _sky_info.is_empty() else 0.0)
+	_sky.set_shader_parameter("golden", golden * day)
+	if not _sky_info.is_empty():
+		var rot := float(_sky_info["phi"]) - atan2(to_sun.x, -to_sun.z)
+		if absf(wrapf(rot - _rot_last, -PI, PI)) > 0.004:
+			_rot_last = rot
+			_sky.set_shader_parameter("rot", rot)
 
 ## Плёнка поверх кадра (под интерфейсом): еле заметное зерно и затемнение к углам, как у фотокамеры.
 func _add_film() -> void:

@@ -1,0 +1,13 @@
+{
+ "file": "kloppenheim_05_puresky.hdr",
+ "sun_u": 0.59966,
+ "sun_v": 0.08595,
+ "phi": 0.6262,
+ "sun_el_deg": 74.53,
+ "sky_avg": 0.414,
+ "clouds_max": 3.027,
+ "clamp": 4.54,
+ "sun_share": 0.836,
+ "src": "kloppenheim_05_puresky_4k.hdr",
+ "license": "CC0, Poly Haven (polyhaven.com)"
+}

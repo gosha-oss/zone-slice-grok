@@ -26,6 +26,32 @@ SPECIES = {
         leaf_step=0.030, leaf_len=(0.070, 0.098), petiole=0.03, leaf_tilt=(5, 30),
         leaves_target=11000, bark_tex_m=0.55, seg_len=(0.30, 0.26, 0.26, 0.40), sides=(10, 5, 4, 3),
     ),
+    # Большие взрослые деревья (бульвары, дворы): вместо отдельных листьев — карточки-«гроздья» (cluster_cards.py),
+    # ~1500–2500 карточек по 2 треугольника. Для вида с 5 м и дальше; рядом с игроком на площади — linden_young.
+    "linden_mature": dict(         # взрослая липа, 40–60 лет: высокий овальный купол
+        cards="linden_clusters", height=(14.0, 17.5), trunk_r=0.27, clear=3.0, crown_w=(9.0, 11.5), crown_shape="ovoid",
+        l1_count=(22, 28), l1_angle=(38, 72), l1_len=(3.2, 5.6), l1_up=0.40, l1_droop=0.22,
+        l2_per_m=(3.2, 4.2), l2_angle=(35, 65), l2_len=(1.0, 2.2), l2_up=0.12, l2_droop=0.40,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.16, card_len=(0.85, 1.2), leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.95, seg_len=(0.7, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
+    ),
+    "chestnut_mature": dict(       # конский каштан, взрослый: широкий округлый купол, крупные листья
+        cards="chestnut_clusters", height=(12.5, 16.0), trunk_r=0.30, clear=2.6, crown_w=(10.0, 13.0), crown_shape="round",
+        l1_count=(18, 24), l1_angle=(45, 80), l1_len=(3.5, 6.0), l1_up=0.30, l1_droop=0.30,
+        l2_per_m=(2.8, 3.6), l2_angle=(35, 65), l2_len=(1.2, 2.6), l2_up=0.10, l2_droop=0.45,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.24, card_len=(1.3, 1.8), leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=1.0, seg_len=(0.7, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
+    ),
+    "poplar_mature": dict(         # пирамидальный тополь: узкая высокая колонна, ветки круто вверх от самой земли
+        cards="linden_clusters", height=(18.0, 23.0), trunk_r=0.30, clear=1.6, crown_w=(3.6, 4.8), crown_shape="ovoid",
+        l1_count=(46, 58), l1_angle=(10, 26), l1_len=(3.0, 7.5), l1_up=0.55, l1_droop=0.04,
+        l2_per_m=(3.4, 4.4), l2_angle=(18, 42), l2_len=(0.7, 1.5), l2_up=0.30, l2_droop=0.12,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.15, card_len=(0.75, 1.05), leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.95, seg_len=(0.8, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
+    ),
 }
 
 def rnd(r, a): return r.uniform(a[0], a[1])
@@ -88,7 +114,10 @@ class Tree:
             rr = [r1 * (1.0 - 0.85 * i / (len(pts) - 1)) for i in range(len(pts))]
             self.branches.append((1, pts, rr))
             self.children(pts, rr, 2)
-            self.add_leaves(pts[int(len(pts) * 0.7):], 0.6)
+            if p.get("cards"):
+                self.add_cards(pts, 0.6)
+            else:
+                self.add_leaves(pts[int(len(pts) * 0.7):], 0.6)
         # верхушка ствола тоже с побегами
         self.children(trunk[int(len(trunk) * 0.7):], tr[int(len(trunk) * 0.7):], 2)
 
@@ -135,8 +164,11 @@ class Tree:
             cr = [r0 * (1.0 - 0.75 * i / (len(cp) - 1)) for i in range(len(cp))]
             self.branches.append((level, cp, cr))
             if level == 2:
-                self.children(cp, cr, 3)
-                self.add_leaves(cp[int(len(cp) * 0.35):], 0.7)
+                if self.p.get("cards"):
+                    self.add_cards(cp, 0.12)
+                else:
+                    self.children(cp, cr, 3)
+                    self.add_leaves(cp[int(len(cp) * 0.35):], 0.7)
             else:
                 self.add_leaves(cp, 1.0)
 
@@ -175,6 +207,30 @@ class Tree:
             L = rnd(r, p["leaf_len"]) * (0.85 + 0.3 * max(0.0, self.inside(q)))      # внутри кроны листья крупнее (тень)
             self.leaves.append((base, blade, nrm, L, r.randrange(8), r.random()))
 
+    def add_cards(self, pts, t0):
+        """Карточки-грозди вдоль ветки (от доли t0 до конца): основание на ветке, гроздь наружу и вверх."""
+        p, r = self.p, self.r
+        if len(pts) < 2: return
+        tot = sum((pts[i + 1] - pts[i]).length for i in range(len(pts) - 1))
+        n = max(1, int(tot * (1 - t0) / p["card_step"]))
+        for k in range(n):
+            t = t0 + (1 - t0) * (k + r.uniform(0.2, 0.8)) / n
+            q, d, _ = self.along(pts, [0] * len(pts), min(0.999, t))
+            if self.inside(q) < -0.12: continue
+            out = q - self.cc; out.z *= 0.35
+            out = out.normalized() if out.length > 1e-3 else d
+            g = (out * 0.55 + d * 0.45 + UP * r.uniform(0.15, 0.55) + Vector((r.gauss(0, 0.25), r.gauss(0, 0.25), 0))).normalized()
+            # лицо грозди: в основном к небу и наружу, с разбросом
+            s = g.cross(UP)
+            if s.length < 0.2: s = ortho(g)
+            s = s.normalized()
+            face = g.cross(s).normalized()
+            if face.z < 0: face = -face
+            face = (face + s * r.gauss(0, 0.45) + out * 0.25).normalized()
+            face = (face - g * face.dot(g)).normalized()
+            L = rnd(r, p["card_len"]) * (0.8 + 0.35 * max(0.0, 1.0 - abs(self.inside(q))))
+            self.leaves.append((q - g * 0.05, g, face, L, r.randrange(4), r.random()))
+
     # ---------- сетка ----------
     def mesh(self, coll, lod=0):
         """lod 0 — всё; lod 1 — для 30–150 м: без тонких побегов, ветки в 3 грани, каждый третий лист вдвое крупнее."""
@@ -193,7 +249,9 @@ class Tree:
             if rr[0] < 0.003: sides = 3
             if lod:
                 if level >= 3: continue
-                sides = {0: 6, 1: 4}.get(level, 3)
+                if lod >= 2 and level >= 2: continue
+                if lod >= 2 and level == 1 and rr[0] < 0.05: continue
+                sides = {0: 6, 1: 4}.get(level, 3) if lod == 1 else {0: 5, 1: 3}.get(level, 3)
                 if level >= 1: pts = pts[::2] if len(pts) > 3 else pts; rr = rr[::2] if len(rr) > 3 else rr
             rings = []; vacc = 0.0; prev = None
             frame = ortho((pts[1] - pts[0]).normalized())
@@ -228,6 +286,27 @@ class Tree:
         bm = bmesh.new(); uvl = bm.loops.layers.uv.new("UVMap"); uv2 = bm.loops.layers.uv.new("UV2")
         col = bm.loops.layers.float_color.new("Col")
         cn = []
+        if p.get("cards"):
+            for li, (base, g, face, L, ci, rv) in enumerate(self.leaves):
+                if lod == 1 and li % 2: continue
+                if lod >= 2 and li % 6: continue
+                if lod == 1: L *= 1.35
+                if lod >= 2: L *= 2.2
+                side = g.cross(face).normalized()
+                w = L * 0.5
+                cx = (ci % 2) / 2.0; cy = 1.0 - (ci // 2 + 1) / 2.0
+                vv = []
+                # гроздь — одна карточка, кончик слегка провисает
+                for (uu, v) in ((-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)):
+                    pos = base + g * (v * L) + side * (uu * w) - face * (v * v * 0.12 * L)
+                    vv.append((bm.verts.new(pos), uu, v))
+                f = bm.faces.new([x[0] for x in vv])
+                for lp, x in zip(f.loops, vv):
+                    uvp = (cx + (0.5 + x[1] * 0.5) / 2.0, cy + (0.004 + x[2] * 0.99) / 2.0)
+                    lp[uvl].uv = uvp; lp[uv2].uv = uvp
+                    lp[col] = (1.0, min(1.0, max(0.0, (base.z - 1.0) / Hmax) * 0.6 + 0.6), rv, 1.0)
+            leaves = self.to_obj(bm, "tree_leaf" + sfx, "tree_leaf", coll)
+            return bark, leaves
         info = atlas["leaves"]
         for li, (base, blade, nrm, L, ci, rv) in enumerate(self.leaves):
             if lod and li % 3: continue
@@ -327,8 +406,13 @@ def run(species, seed, atlas_json, out, blend=None):
     shade(t, bark, leaves)
     bark1, leaves1 = t.mesh(coll, 1)
     shade(t, bark1, leaves1, rays=6)
+    objs = [bark, leaves, bark1, leaves1]
+    if t.p.get("cards"):                        # большие деревья — ещё и дальний вариант (от ~150 м)
+        bark2, leaves2 = t.mesh(coll, 2)
+        shade(t, bark2, leaves2, rays=4)
+        objs += [bark2, leaves2]
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    export(out, [bark, leaves, bark1, leaves1])
+    export(out, objs)
     if blend: bpy.ops.wm.save_as_mainfile(filepath=blend)
     return {"leaves": len(t.leaves), "branches": len(t.branches), "bark_tris": sum(len(p.vertices) - 2 for p in bark.data.polygons),
             "leaf_tris": sum(len(p.vertices) - 2 for p in leaves.data.polygons), "H": round(t.H, 2), "W": round(t.W * 2, 2),

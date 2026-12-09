@@ -56,6 +56,7 @@ func load_all() -> void:
 	x0 = float(meta["x0"])
 	z0 = float(meta["z0"])
 	ok = true
+	PilotBuildings.patch_terrain()     # поправки земли у зданий пилота (за Обласною радою — под задние проезды)
 
 func chunk_of(pos: Vector3) -> Vector2i:
 	return Vector2i(int(floor((pos.x - x0) / CHUNK)), int(floor((pos.z - z0) / CHUNK)))
