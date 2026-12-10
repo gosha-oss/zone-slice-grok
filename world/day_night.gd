@@ -96,6 +96,15 @@ func _ready() -> void:
 			look = clampi(int(a.trim_prefix("--light=")), 0, 3)
 	_apply()
 
+## Качество (main.gd: QUALITY): отражённый свет, объёмная дымка, дальность и мягкость теней.
+func apply_quality(q: Dictionary) -> void:
+	var env := env_node.environment
+	env.ssil_enabled = bool(q.ssil) and not ("--nossil" in OS.get_cmdline_user_args())
+	env.volumetric_fog_enabled = bool(q.vfog) and not ("--novfog" in OS.get_cmdline_user_args())
+	sun.directional_shadow_max_distance = float(q.shadow[0])
+	sun.light_angular_distance = float(q.shadow[1])
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if float(q.shadow[0]) > 150.0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+
 func toggle_bounce() -> String:
 	var env := env_node.environment
 	env.ssil_enabled = not env.ssil_enabled

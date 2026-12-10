@@ -84,6 +84,7 @@ var _area_polys: Array = []         # [Rect2, многоугольник] — п
 var _cover: Array = []              # многоугольники XZ
 var _cover_cells := {}              # клетка 8 м -> номера многоугольников
 const LAWN_TILE := 4                # кусок травы — 4×4 клетки рельефа (32 м)
+const HOUSE_CELL := 64.0            # дома — кусками по 64 м: у каждого куска своя ступень (близко — подробно, далеко — коробка)
 # живые изгороди в центре — объём из карточек листвы (шейдер листьев деревьев)
 var hv := PackedVector3Array()
 var hn := PackedVector3Array()
@@ -134,6 +135,23 @@ const GROUND_W: Array[Color] = [
 	Color(0.30, 0.70, 0.0, 0.0),   # 9 площадка, торговля
 ]
 
+## Только сетка из накопленного (для коробок дальней ступени домов).
+func _only_mesh() -> ArrayMesh:
+	_sync()
+	if idx.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	arrays[Mesh.ARRAY_COLOR] = col
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
 static func build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var b := ChunkBuilder.new()
 	return b._build(c, with_shape)
@@ -168,20 +186,60 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		for q: Array in PilotBuildings.props_for_chunk(c):
 			_prop(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], int(q[5]))
 	# дома центра — конструктором (после дорог и предметов: улицы — для витрин, точки входов — для дверей)
+	# 10.12: дома собираются кусками по 64 м (HOUSE_CELL) — у каждого куска две ступени: вблизи дом конструктора
+	# (стены с проёмами, рамы, балконы, стёкла с комнатами), вдали — простая коробка с картинкой окон.
+	# Ступень выбирает Godot по расстоянию до куска (city_streamer: house_lod).
 	if not _houses.is_empty():
-		var hb := HouseBuilder.new(_org)
-		hb.streets_main = _streets_main
-		hb.streets_all = _streets_all
-		hb.ent_props = _ent_props
-		hb.assign_props(_houses)
-		for h: Array in _houses:
-			hb.add(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11])
-		_house_out = hb.result()
-		_hcf = hb.cfaces
-		# фонари над подъездами: пятно света на крыльце и место для настоящего источника ночью
-		for q in hb.lamps:
-			lamps.push_back(q)
-			_glow_pool(Vector3(q.x, q.y - 2.2, q.z) + Vector3(0.0, 0.05, 0.0), 3.0, Color(1.0, 0.80, 0.52) * 0.28)
+		var hb_all := HouseBuilder.new(_org)
+		hb_all.ent_props = _ent_props
+		hb_all.assign_props(_houses)
+		var groups := {}
+		for hi_ in _houses.size():
+			var poly: PackedVector2Array = _houses[hi_][0]
+			var cxz := Vector2.ZERO
+			for q in poly:
+				cxz += q
+			cxz /= maxf(1.0, poly.size())
+			var key := Vector2i(int(floor(cxz.x / HOUSE_CELL)), int(floor(cxz.y / HOUSE_CELL)))
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(hi_)
+		var cells := []
+		var tris_h := 0
+		var n_h := 0
+		for key: Vector2i in groups:
+			var hb := HouseBuilder.new(_org)
+			hb.streets_main = _streets_main
+			hb.streets_all = _streets_all
+			hb.ent_props = _ent_props
+			var po := {-1: []}
+			var li := 0
+			for hi_: int in groups[key]:
+				if hb_all._props_of.has(hi_):
+					po[li] = hb_all._props_of[hi_]
+				li += 1
+			hb._props_of = po
+			var box := ChunkBuilder.new()
+			box._cc = _cc
+			box._org = _org
+			var top := 0.0
+			for hi_: int in groups[key]:
+				var h: Array = _houses[hi_]
+				hb.add(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11])
+				box._building(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11])
+				top = maxf(top, float(h[1]) + float(h[2]))
+			var r := hb.result()
+			r["house_box"] = box._only_mesh()
+			r["center"] = Vector3((key.x + 0.5) * HOUSE_CELL, top * 0.5, (key.y + 0.5) * HOUSE_CELL)
+			tris_h += int(r["tris_houses"])
+			n_h += int(r["houses"])
+			cells.append(r)
+			_hcf.append_array(hb.cfaces)
+			# фонари над подъездами: пятно света на крыльце и место для настоящего источника ночью
+			for q in hb.lamps:
+				lamps.push_back(q)
+				_glow_pool(Vector3(q.x, q.y - 2.2, q.z) + Vector3(0.0, 0.05, 0.0), 3.0, Color(1.0, 0.80, 0.52) * 0.28)
+		_house_out = {"house_cells": cells, "tris_houses": tris_h, "houses": n_h}
 	_sync()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)

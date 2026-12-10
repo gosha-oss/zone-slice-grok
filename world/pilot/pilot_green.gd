@@ -16,15 +16,16 @@ class_name PilotGreen
 ## Всё ставится квадратами по 6 м; раз в 0,25 с у квадрата меняется число видимых слоёв/кустиков по расстоянию.
 
 const TILE := 6.0
+const DECO_TILE := 18.0
 const SHELLS := 24
 const BED_MARGIN := 0.24
 const BEGONIA_STEP := 0.20
 const BEGONIA_NEAR := 15.0
 const BEGONIA_FAR := 48.0
-const WEED_FAR := 26.0
-const TUFT_FAR := 22.0
-const CLOVER_FAR := 26.0
-const DANDELION_FAR := 45.0
+const WEED_FAR := 18.0
+const TUFT_FAR := 16.0
+const CLOVER_FAR := 18.0
+const DANDELION_FAR := 24.0
 const CLUMP_FAR := 13.0
 const CLUMP_DENS := 18.0              # пучков бермуды на м² у ног (поверх объёмного газона)
 const BEGONIA_VARIANTS := 6
@@ -419,7 +420,8 @@ func _n1(x: float) -> float:
 
 ## Поставить «декор» (пучок/цветок) в группу квадрата: s, d, высота, направление «наружу» (мир), масштаб.
 func _put(groups: Dictionary, v: int, s: float, d: float, y: float, out: Vector2, sc: float, sy: float, rnd: float) -> void:
-	var key := Vector3i(int(floor(s / TILE)), int(floor(d / TILE)), v)
+	# 10.12: мелочь (сорняки, пучки, одуванчики) — пачками по 18 м, а не по 6 м: вызовов отрисовки в 9 раз меньше
+	var key := Vector3i(int(floor(s / DECO_TILE)), int(floor(d / DECO_TILE)), v)
 	if not groups.has(key):
 		groups[key] = []
 	var w := _w(s, d)
@@ -862,7 +864,7 @@ func _process(delta: float) -> void:
 		(t[0] as MultiMeshInstance3D).visible = dist < WEED_FAR + TILE
 	for t: Array in _deco_tiles:
 		var dist := (t[1] as Vector3).distance_to(cp)
-		(t[0] as MultiMeshInstance3D).visible = dist < float(t[2]) + TILE
+		(t[0] as MultiMeshInstance3D).visible = dist < float(t[2]) + DECO_TILE * 0.7
 
 ## Кустик бегонии (высота 15–20 см, ширина ~24 см): 5–7 сочных стеблей от центра наружу и вверх, на них по 2–4
 ## гнутых листа (чашечкой, блестят), на концах — соцветия по 2–5 цветков на цветоножках, над листвой.

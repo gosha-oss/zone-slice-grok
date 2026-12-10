@@ -5,16 +5,17 @@ class_name CityTufts
 ## подорожник и розетки одуванчика. Места считаются по сетке травы квадрата (там, где нет дорог, площадок, домов),
 ## одинаково при каждом заходе (случайность от места). Видны в радиусе RADIUS, у края плавно уменьшаются.
 
-const RADIUS := 15.0
-const SCAT_R := 40.0          # кусок травы ближе этого — места растений посчитаны и лежат в памяти
-const DROP_R := 90.0
-const DENS := {"clump": 3.2, "tall": 0.35, "dry": 0.35, "sorrel": 0.6, "weed": 0.05, "dande": 0.06}
+static var RADIUS := 13.0      # качество: низко 9, средне 13, ультра 16
+const SCAT_R := 20.0          # кусок травы ближе этого — места растений посчитаны и лежат в памяти
+const DROP_R := 70.0
+const BUCKET := 8.0           # места разложены по клеткам 8 м: на каждом шаге смотрим только клетки в радиусе
+const DENS := {"clump": 2.2, "tall": 0.3, "dry": 0.3, "sorrel": 0.5, "weed": 0.04, "dande": 0.05}
 
 var streamer: Node3D
 var _mm: Array[MultiMesh] = []          # по одной на вид сетки
 var _kinds: Array = []                  # [вид растения, сетка]
 var _by_kind := {}                      # вид растения -> номера сеток
-var _cache := {}                        # MultiMeshInstance3D куска травы -> PackedFloat32Array (x, y, z, поворот, размер, сетка, оттенок)
+var _cache := {}                        # сетка куска травы -> {клетка 8 м (Vector2i) -> PackedFloat32Array (x, y, z, поворот, размер, сетка, оттенок)}
 var _last := Vector3(1e9, 0.0, 0.0)
 var _t := 0.0
 static var debug := false
@@ -97,16 +98,14 @@ static func _vn(x: float, z: float, salt: int) -> float:
 	return lerpf(lerpf(_hf(i, j, salt), _hf(i + 1, j, salt), fx), lerpf(_hf(i, j + 1, salt), _hf(i + 1, j + 1, salt), fx), fz)
 
 ## Места растений на куске травы (мировые координаты).
-func _scatter(gm: MultiMeshInstance3D) -> PackedFloat32Array:
-	var out := PackedFloat32Array()
-	var mesh := gm.multimesh.mesh
+func _scatter(mesh: Mesh, org: Vector3) -> Dictionary:
+	var buckets := {}
 	if mesh == null:
-		return out
+		return buckets
 	var arr := mesh.surface_get_arrays(0)
 	var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var cc: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 	var ii: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-	var org: Vector3 = (gm.get_parent() as Node3D).position if gm.get_parent() is Node3D else Vector3.ZERO
 	var kinds: Array = DENS.keys()
 	for t in range(0, ii.size(), 3):
 		var a := vv[ii[t]]; var b := vv[ii[t + 1]]; var c := vv[ii[t + 2]]
@@ -148,12 +147,14 @@ func _scatter(gm: MultiMeshInstance3D) -> PackedFloat32Array:
 				if kind == "tall" and tall < 0.45:
 					continue
 				var sc := lerpf(0.75, 1.2, _hf(sx + k, sz + k, ki * 31 + 3)) * (lerpf(0.85, 1.3, tall) if kind != "sorrel" else 1.0)
-				out.append(wx); out.append(org.y + p.y - 0.002); out.append(wz)
-				out.append(_hf(sx + k, sz - k, ki * 31 + 4) * TAU)
-				out.append(sc)
-				out.append(float(ids[int(_hf(sx - k, sz + k, ki * 31 + 5) * ids.size()) % ids.size()]))
-				out.append(_hf(sx + 2 * k, sz, ki * 31 + 6))
-	return out
+				var bk := Vector2i(int(floor(wx / BUCKET)), int(floor(wz / BUCKET)))
+				if not buckets.has(bk):
+					buckets[bk] = []
+				(buckets[bk] as Array).append_array([wx, org.y + p.y - 0.002, wz, _hf(sx + k, sz - k, ki * 31 + 4) * TAU, sc,
+					float(ids[int(_hf(sx - k, sz + k, ki * 31 + 5) * ids.size()) % ids.size()]), _hf(sx + 2 * k, sz, ki * 31 + 6)])
+	for bk: Variant in buckets.keys():
+		buckets[bk] = PackedFloat32Array(buckets[bk])
+	return buckets
 
 func _process(delta: float) -> void:
 	_t -= delta
@@ -164,27 +165,25 @@ func _process(delta: float) -> void:
 	if cam == null:
 		return
 	var cp := cam.global_position
-	# места растений: считать для ближних кусков (не больше двух за раз), забыть дальние
+	# места растений: считать для ближних кусков (не больше одного за раз), забыть дальние
 	var made := 0
 	var half: float = ChunkBuilder.LAWN_TILE * CityData.CELL * 0.5
 	var live := {}
-	for e: Array in streamer.get("_lawn"):
-		var gm: MultiMeshInstance3D = e[0]
-		if not is_instance_valid(gm):
-			continue
-		var c: Vector3 = e[1]
+	for e: Dictionary in streamer.get("_lawn"):
+		var c: Vector3 = e.c
 		var d := Vector2(maxf(absf(cp.x - c.x) - half, 0.0), maxf(absf(cp.z - c.z) - half, 0.0)).length()
+		var mesh: Mesh = e.mesh
 		if d < SCAT_R:
-			live[gm] = true
-			if not _cache.has(gm) and made < 2:
-				_cache[gm] = _scatter(gm)
+			live[mesh] = true
+			if not _cache.has(mesh) and made < 1 and is_instance_valid(e.node):
+				_cache[mesh] = _scatter(mesh, (e.node as Node3D).position)
 				made += 1
 				_last = Vector3(1e9, 0.0, 0.0)
-		elif d < DROP_R and _cache.has(gm):
-			live[gm] = true
-	for gm: Variant in _cache.keys():
-		if not live.has(gm):
-			_cache.erase(gm)
+		elif d < DROP_R and _cache.has(mesh):
+			live[mesh] = true
+	for mesh: Variant in _cache.keys():
+		if not live.has(mesh):
+			_cache.erase(mesh)
 	if cp.distance_to(_last) < 1.5:
 		return
 	_last = cp
@@ -193,8 +192,17 @@ func _process(delta: float) -> void:
 	var cnt := PackedInt32Array()
 	cnt.resize(_mm.size())
 	var r2 := RADIUS * RADIUS
-	for gm: Variant in _cache.keys():
-		var pts: PackedFloat32Array = _cache[gm]
+	var b0 := Vector2i(int(floor((cp.x - RADIUS) / BUCKET)), int(floor((cp.z - RADIUS) / BUCKET)))
+	var b1 := Vector2i(int(floor((cp.x + RADIUS) / BUCKET)), int(floor((cp.z + RADIUS) / BUCKET)))
+	var lists: Array[PackedFloat32Array] = []
+	for mesh: Variant in _cache.keys():
+		var bks: Dictionary = _cache[mesh]
+		for bx in range(b0.x, b1.x + 1):
+			for bz in range(b0.y, b1.y + 1):
+				var key := Vector2i(bx, bz)
+				if bks.has(key):
+					lists.append(bks[key])
+	for pts: PackedFloat32Array in lists:
 		for i in range(0, pts.size(), 7):
 			var dx := pts[i] - cp.x
 			var dz := pts[i + 2] - cp.z

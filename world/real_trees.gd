@@ -84,11 +84,14 @@ static func _load() -> void:
 		_mats[kind] = {"leaf": leaf, "bark": bark}
 
 ## list: [[местная позиция Vector3, вид 0/1, высота м, поворот рад], ...] — от ChunkBuilder.
+## 10.12: вблизи (полный вариант) — три облика каждой породы; облегчённый и дальний — один облик породы на клетку
+## (издали разницы не видно), так пачек MultiMesh втрое меньше — меньше вызовов отрисовки для слабой видеокарты.
 static func attach(node: Node3D, list: Array) -> void:
 	_load()
 	if _meshes.is_empty():
 		return
-	var groups := {}
+	var near_g := {}       # "липа_2|клетка" -> [ключ сетки, [деревья]]
+	var far_g := {}        # "липа|клетка" -> [ключ сетки (облик 1), [деревья]]
 	for t: Array in list:
 		var p: Vector3 = t[0]
 		var kind := int(t[1])
@@ -96,38 +99,47 @@ static func attach(node: Node3D, list: Array) -> void:
 		var key := "%s_%d" % [KINDS[kind], var_ + 1]
 		if not _meshes.has(key):
 			continue
-		var gk := [key, int(floor(p.x / TILE)), int(floor(p.z / TILE))]
-		var gs := str(gk)
-		if not groups.has(gs):
-			groups[gs] = [key, []]
-		groups[gs][1].append(t)
-	for gs: String in groups:
-		var key: String = groups[gs][0]
-		var e: Dictionary = _meshes[key]
-		var kind := key.substr(0, key.length() - 2)
-		var trs: Array[Transform3D] = []
-		for t: Array in groups[gs][1]:
-			var sc := clampf(float(t[2]) / maxf(1.0, float(e["h"])), 0.55, 1.35)
-			trs.append(Transform3D(Basis(Vector3.UP, float(t[3])).scaled(Vector3(sc, sc, sc)), (t[0] as Vector3) - Vector3(0, 0.05, 0)))
-		for part in ["bark", "leaf", "bark_lod1", "leaf_lod1", "bark_lod2", "leaf_lod2"]:
-			if not e.has(part):
-				continue
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = e[part]
-			mm.instance_count = trs.size()
-			for i in trs.size():
-				mm.set_instance_transform(i, trs[i])
-			var mi := MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.material_override = _mats[kind]["leaf" if String(part).begins_with("leaf") else "bark"]
-			var lv := 2 if String(part).ends_with("_lod2") else (1 if String(part).ends_with("_lod1") else 0)
-			var has2 := e.has("leaf_lod2")
-			mi.visibility_range_begin = [0.0, LOD_NEAR, LOD_MID][lv]
-			mi.visibility_range_end = [LOD_NEAR, LOD_MID if has2 else LOD_FAR, LOD_FAR][lv]
-			mi.visibility_range_begin_margin = 0.0 if lv == 0 else 6.0
-			mi.visibility_range_end_margin = 6.0 if lv < 2 else 0.0
-			if lv == 2:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			node.add_child(mi)
+		var tile := "%d_%d" % [int(floor(p.x / TILE)), int(floor(p.z / TILE))]
+		var gs := key + "|" + tile
+		if not near_g.has(gs):
+			near_g[gs] = [key, []]
+		near_g[gs][1].append(t)
+		var key1 := "%s_1" % KINDS[kind]
+		var fk := key1 if _meshes.has(key1) else key
+		var fs := fk + "|" + tile
+		if not far_g.has(fs):
+			far_g[fs] = [fk, []]
+		far_g[fs][1].append(t)
+	for pass_ in 2:
+		var groups: Dictionary = near_g if pass_ == 0 else far_g
+		var parts: Array = ["bark", "leaf"] if pass_ == 0 else ["bark_lod1", "leaf_lod1", "bark_lod2", "leaf_lod2"]
+		for gs: String in groups:
+			var key: String = groups[gs][0]
+			var e: Dictionary = _meshes[key]
+			var kind := key.substr(0, key.length() - 2)
+			var trs: Array[Transform3D] = []
+			for t: Array in groups[gs][1]:
+				var sc := clampf(float(t[2]) / maxf(1.0, float(e["h"])), 0.55, 1.35)
+				trs.append(Transform3D(Basis(Vector3.UP, float(t[3])).scaled(Vector3(sc, sc, sc)), (t[0] as Vector3) - Vector3(0, 0.05, 0)))
+			for part: String in parts:
+				if not e.has(part):
+					continue
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = e[part]
+				mm.instance_count = trs.size()
+				for i in trs.size():
+					mm.set_instance_transform(i, trs[i])
+				var mi := MultiMeshInstance3D.new()
+				mi.multimesh = mm
+				mi.material_override = _mats[kind]["leaf" if part.begins_with("leaf") else "bark"]
+				var lv := 2 if part.ends_with("_lod2") else (1 if part.ends_with("_lod1") else 0)
+				var has2 := e.has("leaf_lod2")
+				mi.visibility_range_begin = [0.0, LOD_NEAR, LOD_MID][lv]
+				mi.visibility_range_end = [LOD_NEAR, LOD_MID if has2 else LOD_FAR, LOD_FAR][lv]
+				mi.visibility_range_begin_margin = 0.0 if lv == 0 else 6.0
+				mi.visibility_range_end_margin = 6.0 if lv < 2 else 0.0
+				if lv == 2:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				node.add_child(mi)

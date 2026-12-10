@@ -30,6 +30,8 @@ func _ready() -> void:
 			cam.fov = float(a.trim_prefix("--fov="))
 		elif a == "--abs":
 			absy = true
+		elif a.begins_with("--house-lod="):
+			city.house_lod = float(a.trim_prefix("--house-lod="))
 		elif a.begins_with("--more="):
 			# ещё кадры после первого: x,z,h,поворот,наклон[,1 = высота абсолютная];... → out_2.png, out_3.png …
 			for part in a.trim_prefix("--more=").split(";", false):
@@ -55,6 +57,12 @@ func _ready() -> void:
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out)
 	print("[view] снимок ", out, " квадратов ", city.loaded.size(), " треуг ", city.tris_total, " за ", (Time.get_ticks_msec() - t0) / 1000.0, " с")
+	if "--breakdown" in OS.get_cmdline_user_args():
+		_breakdown()
+	var rs := RenderingServer
+	print("[view] кадр: вызовов отрисовки ", rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		", треугольников ", rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		", объектов ", rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
 	var k := 2
 	for m: PackedFloat64Array in more:
 		var my := m[2] if (m.size() > 5 and m[5] > 0.5) else CityData.height_at(m[0], m[1]) + m[2]
@@ -73,4 +81,68 @@ func _ready() -> void:
 		get_viewport().get_texture().get_image().save_png(o2)
 		print("[view] снимок ", o2)
 		k += 1
+	if "--unload-test" in OS.get_cmdline_user_args():
+		# уехать далеко: ближние квадраты выгружаются — трава и растения не должны ломаться
+		cam.position += Vector3(1600.0, 0.0, 0.0)
+		var t2 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t2 < 8000:
+			await get_tree().process_frame
+		print("[view] выгрузка: квадратов ", city.loaded.size(), " кусков травы ", (city.get("_lawn") as Array).size())
 	get_tree().quit(0)
+
+
+## Что видно камере: по видам (имя узла или шейдер) — сколько объектов и треугольников в пределах их дальности.
+func _breakdown() -> void:
+	var cp := cam.global_position
+	var fr := cam.get_frustum()
+	var tot := {}
+	var stack: Array[Node] = [get_tree().root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for c in nd.get_children():
+			stack.append(c)
+		if not (nd is GeometryInstance3D) or not (nd as Node3D).is_visible_in_tree():
+			continue
+		var gi := nd as GeometryInstance3D
+		var aabb := gi.get_aabb()
+		var gt := gi.global_transform
+		var wa := gt * aabb
+		var d := cp.distance_to(wa.get_center())
+		if gi.visibility_range_end > 0.0 and d > gi.visibility_range_end + gi.visibility_range_end_margin:
+			continue
+		if d < gi.visibility_range_begin - gi.visibility_range_begin_margin:
+			continue
+		var inside := true
+		for pl in fr:
+			var px := wa.position + Vector3(wa.size.x if pl.normal.x < 0.0 else 0.0, wa.size.y if pl.normal.y < 0.0 else 0.0, wa.size.z if pl.normal.z < 0.0 else 0.0)
+			if pl.is_point_over(px):
+				inside = false
+				break
+		if not inside:
+			continue
+		var key := String(gi.name)
+		if key.begins_with("@") or key.length() < 3:
+			var mat := gi.material_override
+			key = (mat.shader.resource_path.get_file() if mat is ShaderMaterial and (mat as ShaderMaterial).shader else gi.get_class())
+		var tris := 0
+		var n := 1
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh:
+			var m := (gi as MeshInstance3D).mesh
+			for si in m.get_surface_count():
+				tris += m.surface_get_array_index_len(si) / 3 if m is ArrayMesh else 0
+		elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh and (gi as MultiMeshInstance3D).multimesh.mesh:
+			var mm := (gi as MultiMeshInstance3D).multimesh
+			var m2 := mm.mesh
+			var per := 0
+			for si in m2.get_surface_count():
+				per += m2.surface_get_array_index_len(si) / 3 if m2 is ArrayMesh else 0
+			var cnt := mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+			tris = per * cnt
+		if not tot.has(key):
+			tot[key] = [0, 0]
+		tot[key][0] += n
+		tot[key][1] += tris
+	var keys := tot.keys()
+	keys.sort_custom(func(a, b): return tot[a][1] > tot[b][1])
+	for k in keys:
+		print("[view] видно: %-28s объектов %5d  треуг %9d" % [k, tot[k][0], tot[k][1]])

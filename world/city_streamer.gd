@@ -6,8 +6,8 @@ extends Node3D
 @export var collision_radius: float = 420.0  # где есть физика, м
 @export var max_tasks: int = 3               # сколько квадратов строится одновременно
 @export var apply_per_frame: int = 2
-@export var decal_range: float = 700.0       # как далеко видны разметка и люки, м
-@export var detail_range: float = 260.0      # как далеко видны мелкие детали (прутья, столбики), м
+@export var decal_range: float = 450.0       # как далеко видны разметка и люки, м
+@export var detail_range: float = 200.0      # как далеко видны мелкие детали (прутья, столбики), м
 @export var glow_range: float = 900.0        # как далеко видны огни и пятна света, м
 @export var real_lights: int = 14            # сколько ближайших фонарей светят по-настоящему
 @export var build_far: bool = true           # дальний силуэт города (в быстром просмотре домов не нужен)
@@ -36,12 +36,13 @@ var _house_mat: ShaderMaterial       # дома конструктора (цен
 var _house_glass_mat: ShaderMaterial # их стёкла с комнатами
 var _hedge_mat: ShaderMaterial       # живые изгороди в центре (карточки листвы)
 var _grass_mat: Material             # объёмная трава слоями (city_grass.gdshader)
-var _lawn: Array = []                # [MultiMeshInstance3D, мировой центр куска, текущее число слоёв]
+var _lawn: Array = []                # куски травы: {mesh, c (мировой центр), node (квадрат), k, mi (узел или null), nl}
 var _lawn_t := 0.0
-@export var grass_layers: int = 18           # слоёв травы вблизи (дальше меньше)
-@export var grass_range: float = 44.0        # дальше травинок нет — только фото земли
+@export var grass_layers: int = 14           # слоёв травы вблизи (дальше меньше)
+@export var grass_range: float = 32.0        # дальше травинок нет — только фото земли
 @export var house_near_range: float = 95.0    # рамы, отливы, двери, решётки
-@export var house_mid_range: float = 280.0    # кондиционеры, трубы, перила, антенны
+@export var house_mid_range: float = 160.0    # кондиционеры, трубы, перила, антенны
+@export var house_lod: float = 220.0          # дальше — дом простой коробкой (качество: низко 150, средне 220, ультра 320)
 var tris_detail: int = 0
 var _night := 0.0
 var _glow_on := false
@@ -198,6 +199,7 @@ func _replan(c: Vector2i) -> void:
 			tris_detail -= int(e.get("tris_detail", 0))
 			e.node.queue_free()
 			loaded.erase(k)
+			_lawn = _lawn.filter(func(le: Dictionary) -> bool: return le.k != k)
 
 func _start_tasks() -> void:
 	while pending.size() < max_tasks and not queue.is_empty():
@@ -276,23 +278,11 @@ func _apply_done() -> void:
 		if res.has("rtrees"):
 			RealTrees.attach(node, res.rtrees)
 		if res.has("lawn") and _grass_mat is ShaderMaterial:
+			# сетки травы лежат в памяти; узлы со слоями создаются только у кусков рядом с героем (_update_lawn)
 			for lt: Array in res.lawn:
-				var mm := MultiMesh.new()
-				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = lt[1]
-				mm.instance_count = grass_layers
-				for li in grass_layers:
-					mm.set_instance_transform(li, Transform3D.IDENTITY)
-				mm.visible_instance_count = 0
-				var gm := MultiMeshInstance3D.new()
-				gm.multimesh = mm
-				gm.material_override = _grass_mat
-				gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				gm.extra_cull_margin = 0.3
-				gm.visible = false
-				node.add_child(gm)
 				var c2: Vector2 = lt[0]
-				_lawn.append([gm, Vector3(node.position.x + c2.x, 0.0, node.position.z + c2.y), 0])
+				_lawn.append({"mesh": lt[1], "c": Vector3(node.position.x + c2.x, 0.0, node.position.z + c2.y),
+					"node": node, "k": k, "mi": null, "nl": 0})
 		_attach_houses(node, res)
 		add_child(node)
 		loaded[k] = {"node": node, "mesh": res.mesh, "body": null, "pending_shape": false, "tris": res.tris, "lamps": lamps, "cfaces": res.get("cfaces", PackedVector3Array()), "tris_detail": int(res.get("tris_detail", 0))}
@@ -301,28 +291,52 @@ func _apply_done() -> void:
 		if res.has("shape"):
 			_attach_body(k, res.shape)
 
-## Дома конструктора: оболочка (тень), рамы и мелочь вблизи, детали средне, стёкла.
+## Дома конструктора кусками по 64 м, у каждого куска ступени по расстоянию:
+## ближе house_lod — дом конструктора (оболочка с тенью, стёкла с комнатами; рамы и мелочь — ближе house_near_range,
+## кондиционеры, трубы, перила — ближе house_mid_range); дальше house_lod — простая коробка с картинкой окон.
+## Ступени меняются с запасом 20 м (без мигания на границе). Живые изгороди — до 300 м.
 func _attach_houses(node: Node3D, res: Dictionary) -> void:
-	var parts := [["house_shell", _house_mat, 0.0, true], ["house_near", _house_mat, house_near_range, false],
-		["house_mid", _house_mat, house_mid_range, false], ["house_glass", _house_glass_mat, 0.0, false],
-		["hedge", _hedge_mat, 450.0, false]]
-	for p: Array in parts:
-		var m: ArrayMesh = res.get(p[0])
-		if m == null:
-			continue
-		var mi := MeshInstance3D.new()
-		mi.name = p[0]
-		mi.mesh = m
-		mi.material_override = p[1]
-		if float(p[2]) > 0.0:
-			mi.visibility_range_end = float(p[2])
-			mi.visibility_range_end_margin = 8.0
+	for cell: Dictionary in res.get("house_cells", []):
+		var parts := [["house_shell", _house_mat, 0.0, house_lod, true, "house_lod_detail"],
+			["house_glass", _house_glass_mat, 0.0, house_lod, false, "house_lod_detail"],
+			["house_near", _house_mat, 0.0, house_near_range, false, ""],
+			["house_mid", _house_mat, 0.0, minf(house_mid_range, house_lod), false, "house_lod_mid"],
+			["house_box", _mat, house_lod, 0.0, true, "house_lod_box"]]
+		for p: Array in parts:
+			var m: ArrayMesh = cell.get(p[0])
+			if m == null:
+				continue
+			var mi := MeshInstance3D.new()
+			mi.name = p[0]
+			mi.mesh = m
+			mi.material_override = p[1]
+			if float(p[2]) > 0.0:
+				mi.visibility_range_begin = float(p[2])
+				mi.visibility_range_begin_margin = 20.0
+			if float(p[3]) > 0.0:
+				mi.visibility_range_end = float(p[3])
+				mi.visibility_range_end_margin = 20.0 if p[0] != "house_near" else 8.0
+			# растворение (FADE_SELF) с нашими шейдерами прячет стены совсем — ступени меняются без него, с запасом 20 м
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		if not bool(p[3]):
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(mi)
+			if not bool(p[4]):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if String(p[5]) != "":
+				mi.add_to_group(String(p[5]))
+			node.add_child(mi)
+	var hm: ArrayMesh = res.get("hedge")
+	if hm != null:
+		var hi := MeshInstance3D.new()
+		hi.name = "hedge"
+		hi.mesh = hm
+		hi.material_override = _hedge_mat
+		hi.visibility_range_end = 300.0
+		hi.visibility_range_end_margin = 20.0
+		hi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		hi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(hi)
 
-## Трава слоями: у ближних кусков все слои, дальше меньше (та же высота, реже слои), за grass_range — нет.
+## Трава слоями: у ближних кусков все слои, дальше меньше (та же высота, реже слои), за grass_range — узла нет.
+## Доля высоты слоя — в INSTANCE_CUSTOM.r каждого экземпляра MultiMesh.
 func _update_lawn(delta: float) -> void:
 	_lawn_t -= delta
 	if _lawn_t > 0.0:
@@ -330,26 +344,54 @@ func _update_lawn(delta: float) -> void:
 	_lawn_t = 0.2
 	var cam := get_viewport().get_camera_3d()
 	var cp := cam.global_position if cam else focus()
-	var keep: Array = []
 	var half := ChunkBuilder.LAWN_TILE * CityData.CELL * 0.5
-	for e: Array in _lawn:
-		var gm: MultiMeshInstance3D = e[0]
-		if not is_instance_valid(gm):
-			continue
-		keep.append(e)
-		var c: Vector3 = e[1]
+	for e: Dictionary in _lawn:
+		var c: Vector3 = e.c
 		var dx := maxf(absf(cp.x - c.x) - half, 0.0)
 		var dz := maxf(absf(cp.z - c.z) - half, 0.0)
 		var d := sqrt(dx * dx + dz * dz)
 		var nl := 0
 		if d < grass_range:
-			nl = grass_layers if d < 10.0 else (12 if d < 20.0 else (8 if d < 30.0 else 5))
-		if nl != int(e[2]):
-			e[2] = nl
-			gm.visible = nl > 0
-			gm.multimesh.visible_instance_count = nl
-			gm.set_instance_shader_parameter("layers", maxi(nl, 1))
-	_lawn = keep
+			nl = grass_layers if d < 8.0 else (maxi(4, grass_layers * 2 / 3) if d < 16.0 else (maxi(3, grass_layers / 3) if d < 24.0 else 3))
+		if nl == int(e.nl):
+			continue
+		e.nl = nl
+		var mi: MultiMeshInstance3D = null
+		if is_instance_valid(e.mi):
+			mi = e.mi as MultiMeshInstance3D
+		if nl == 0:
+			if mi:
+				mi.queue_free()
+			e.mi = null
+			continue
+		if mi == null:
+			if not is_instance_valid(e.node):
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = e.mesh
+			mi = MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = _grass_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.extra_cull_margin = 0.3
+			(e.node as Node3D).add_child(mi)
+			e.mi = mi
+		var m := mi.multimesh
+		m.instance_count = nl
+		for li in nl:
+			m.set_instance_transform(li, Transform3D.IDENTITY)
+			m.set_instance_custom_data(li, Color(float(li + 1) / float(nl), 0.0, 0.0, 0.0))
+
+## Дальность подробных домов поменялась (качество F5/F6/F7) — перенастроить уже стоящие куски.
+func _apply_house_lod() -> void:
+	for mi: Node in get_tree().get_nodes_in_group("house_lod_detail"):
+		(mi as GeometryInstance3D).visibility_range_end = house_lod
+	for mi: Node in get_tree().get_nodes_in_group("house_lod_mid"):
+		(mi as GeometryInstance3D).visibility_range_end = minf(house_mid_range, house_lod)
+	for mi: Node in get_tree().get_nodes_in_group("house_lod_box"):
+		(mi as GeometryInstance3D).visibility_range_begin = house_lod
 
 func _attach_body(k: Vector2i, shape: Shape3D) -> void:
 	var e: Dictionary = loaded[k]

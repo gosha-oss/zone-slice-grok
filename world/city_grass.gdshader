@@ -1,6 +1,6 @@
 shader_type spatial;
 // Объёмная трава города (10.12): сетка травы из квадрата города рисуется много раз тонкими слоями (MultiMesh,
-// INSTANCE_ID — номер слоя), в каждом слое — сечения травинок на этой высоте. Травинки считаются здесь:
+// INSTANCE_CUSTOM.r — доля высоты слоя), в каждом слое — сечения травинок на этой высоте. Травинки считаются здесь:
 // ячейка ~7 мм — одна травинка со своим местом, поворотом, высотой, наклоном, иногда сухая.
 // Цвет травинок берётся из той же фото-травы, что и земля под ними (слой A10), поэтому вблизи трава объёмная,
 // а вдали травинки плавно уходят в землю и остаётся фото — без границы.
@@ -8,12 +8,11 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 #include "res://world/city.gdshaderinc"
 
-instance uniform int layers = 18;      // сколько слоёв у этого куска (вблизи больше, дальше меньше — на ту же высоту)
 uniform float height = 0.12;           // самые высокие травинки, м (городской газон косят нечасто)
 uniform float blade_cell = 0.0072;     // одна травинка на квадрат ~7 мм (≈ 19 тыс. на м²)
 uniform float lean_amt = 0.05;         // насколько клонится кончик, м
-uniform float near_full = 14.0;        // до этого расстояния трава во всю высоту
-uniform float far_end = 44.0;          // дальше травинок нет (только фото земли)
+uniform float near_full = 10.0;        // до этого расстояния трава во всю высоту
+uniform float far_end = 32.0;          // дальше травинок нет (только фото земли)
 uniform float wind = 1.0;
 varying vec3 wp;
 varying float kk;
@@ -33,7 +32,7 @@ float h12(vec2 p) {
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 
 void vertex() {
-	kk = float(INSTANCE_ID + 1) / float(max(layers, 1));
+	kk = INSTANCE_CUSTOM.r;              // доля высоты этого слоя (city_streamer: вблизи слоёв больше, дальше реже)
 	vec3 p = VERTEX + mod(MODEL_MATRIX[3].xyz, vec3(48.0));
 	gxz = p.xz;
 	VERTEX.y += kk * height;
@@ -75,11 +74,12 @@ void fragment() {
 	vec2 q = p / cell - (comb * 0.8 + sway) * lean_amt * kk / cell;
 	vec2 fw = fwidth(p / cell);
 	float px = max(fw.x, fw.y);
-	vec2 ci = floor(q);
+	// четыре ближайшие ячейки (а не девять): травинка короче ячейки, дальние почти не дотягиваются
+	vec2 ci = floor(q - 0.5);
 	float best = 0.0;
 	vec2 bc = vec2(0.0);
-	for (int dy = -1; dy <= 1; dy++) {
-		for (int dx = -1; dx <= 1; dx++) {
+	for (int dy = 0; dy <= 1; dy++) {
+		for (int dx = 0; dx <= 1; dx++) {
 			vec2 c = ci + vec2(float(dx), float(dy));
 			if (h12(c + 2.2) > dens) continue;
 			vec4 r = vec4(h12(c), h12(c + 31.7), h12(c + 73.1), h12(c + 151.3));

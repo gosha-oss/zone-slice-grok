@@ -24,7 +24,7 @@ func _process(_d: float) -> void:
 			c0 = cd.chunk_of(Vector3(f[0], 0, f[1]))
 			one = true
 	var tot_ms := 0.0
-	var tot := {"house_shell": 0, "house_near": 0, "house_mid": 0, "house_glass": 0}
+	var tot := {"house_shell": 0, "house_near": 0, "house_mid": 0, "house_glass": 0, "house_box": 0}
 	var nh := 0
 	for dz in range(-2, 3):
 		for dx in range(-2, 3):
@@ -40,12 +40,13 @@ func _process(_d: float) -> void:
 			var line := "[bench] %s %.0f мс домов %d трава кусков %d" % [str(c), ms, int(res.get("houses", 0)), (res.get("lawn", []) as Array).size()]
 			nh += int(res.get("houses", 0))
 			for key: String in tot:
-				var m: ArrayMesh = res.get(key)
-				if m:
-					var t := m.surface_get_array_len(0)
-					var ti := m.surface_get_array_index_len(0) / 3
-					tot[key] += ti
-					line += " %s %d" % [key.trim_prefix("house_"), ti]
+				var ti := 0
+				for cell: Dictionary in res.get("house_cells", []):
+					var m: ArrayMesh = cell.get(key)
+					if m:
+						ti += m.surface_get_array_index_len(0) / 3
+				tot[key] += ti
+				line += " %s %d" % [key.trim_prefix("house_"), ti]
 			print(line)
 	print("[bench] всего %.0f мс, домов %d, треугольники %s" % [tot_ms, nh, str(tot)])
 	get_tree().quit(0)

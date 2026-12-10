@@ -233,6 +233,9 @@ var _eU := PackedFloat32Array()
 func _init(org: Vector3 = Vector3.ZERO) -> void:
 	_org = org
 	_b = shell
+	# 10.12: средние детали (кондиционеры, трубы, перила, антенны) — в той же сетке, что стены: на один объект меньше
+	# у каждого куска домов (меньше вызовов отрисовки), а видны они столько же, сколько сам подробный дом
+	mid = shell
 
 # ======================================================================
 #   примитивы
@@ -2134,8 +2137,9 @@ func result() -> Dictionary:
 	var out := {}
 	out["house_shell"] = shell.mesh(false)
 	out["house_near"] = near.mesh(false)
-	out["house_mid"] = mid.mesh(false)
+	if mid != shell:
+		out["house_mid"] = mid.mesh(false)
 	out["house_glass"] = glass.mesh(true)
-	out["tris_houses"] = shell.tris() + near.tris() + mid.tris() + glass.tris()
+	out["tris_houses"] = shell.tris() + near.tris() + (mid.tris() if mid != shell else 0) + glass.tris()
 	out["houses"] = count
 	return out
