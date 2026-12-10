@@ -93,13 +93,13 @@ vec2 frame_mask(vec2 q, float w, float h, int ft, float aa) {
 	return vec2(m, inf * (1.0 - m));
 }
 
-vec3 room_color(vec3 dir, float id, float rot) {
+vec3 room_color(vec3 dir, float id, float rot, float lod) {
 	float lon = atan(dir.x, -dir.z) / 6.2831853 + 0.5 + rot;
 	float lat = acos(clamp(dir.y, -1.0, 1.0)) / 3.1415927;
 	float col = mod(id, 4.0);
 	float row = floor(id / 4.0);
 	vec2 uv = vec2((col + clamp(fract(lon), 0.002, 0.998)) / 4.0, (row + clamp(lat, 0.004, 0.996)) / 4.0);
-	return textureLod(rooms, uv, 0.6).rgb;
+	return textureLod(rooms, uv, lod).rgb;
 }
 
 void fragment() {
@@ -135,7 +135,9 @@ void fragment() {
 	vec3 hit = o + rd * t;
 	vec3 cam = vec3(0.0, -sill + 1.45, -D * 0.45);
 	vec3 dir = normalize(hit - cam);
-	vec3 room = room_color(dir, id, h11(sd * 7.0) * 0.5 - 0.25);
+	// мип по расстоянию: издали комната мягче (без мерцания мелких деталей)
+	float lod = clamp(log2(max(length(wpos - CAMERA_POSITION_WORLD), 1.0) / 3.0), 0.0, 7.0) + 0.6;
+	vec3 room = room_color(dir, id, h11(sd * 7.0) * 0.5 - 0.25, lod);
 	room *= mix(1.15, 0.65, clamp(-hit.z / D, 0.0, 1.0));
 	// шторы, тюль, жалюзи (у витрин — нет)
 	float k = h11(sd * 3.1);

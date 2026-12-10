@@ -957,7 +957,9 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
 		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
 	if skirt:
-		var sc := c * 0.8
+		# борт дороги — бетон бордюра (раньше асфальт с альфой 0.8 = «яма»: чёрная полоса вдоль края над газоном)
+		_mt(CityTex.G01, M_TILE)
+		var sc := _tm(CityTex.G01, 0.27)
 		for k in n - 1:
 			var a := sides[k * 2]
 			var a2 := sides[k * 2 + 2]

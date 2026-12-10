@@ -8,7 +8,7 @@ const DECLINATION := 21.0    # наклон солнца: лето, середи
 ## Не финальный свет: только чтобы одинаково сравнивать текстуры. Из командной строки: --light=N.
 const FOG_DAY := 0.0006       # дымка: на 300 м ≈ 15 %, как в летний день в городе
 const VFOG_DAY := 0.0012      # объёмная дымка днём (лучи видны только в тени против солнца)
-const VFOG_GOLD := 0.0042      # к закату — гуще, тёплые лучи
+const VFOG_GOLD := 0.0032      # к закату — гуще, тёплые лучи
 const SUN_DAY := 1.5          # солнце в ясный день в 5–8 раз сильнее света неба — тени заметные, не «серые»
 const LOOK_NAMES := ["Свет: по часам", "Рабочий свет: ясный полдень", "Рабочий свет: пасмурно", "Рабочий свет: вечер"]
 var look := 0
@@ -73,7 +73,7 @@ func _ready() -> void:
 	env.volumetric_fog_enabled = not ("--novfog" in OS.get_cmdline_user_args())
 	env.volumetric_fog_density = VFOG_DAY
 	env.volumetric_fog_albedo = Color(0.92, 0.94, 0.97)
-	env.volumetric_fog_anisotropy = 0.62     # свет рассеивается вперёд: против солнца — светлые лучи
+	env.volumetric_fog_anisotropy = 0.55     # свет рассеивается вперёд: против солнца — светлые лучи
 	env.volumetric_fog_length = 180.0
 	env.volumetric_fog_detail_spread = 2.0
 	env.volumetric_fog_ambient_inject = 0.12
