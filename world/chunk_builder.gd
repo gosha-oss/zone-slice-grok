@@ -72,6 +72,18 @@ var _streets_main: Array[Vector4] = []
 var _streets_all: Array[Vector4] = []
 var _house_out := {}
 var _ent_props: Array = []
+# дороги квадрата (10.12): сначала читаются все, строятся после площадей — чтобы асфальтовые дорожки не налезали на плитку,
+# а лавки и знаки вставали к своей дорожке и дороге
+var _rlist: Array = []              # [точки, ширина, класс, флаги, покрытие]
+var _tile_polys: Array = []         # [Rect2, PackedVector2Array] — плитка (дорожки и площадки)
+var _marks := {}                    # клетки 2 м, где уже есть линии разметки из данных
+var _curb_runs: Array = []
+var _seg_grid := {}                 # клетка 16 м -> куски осей дорог [a, b, полуширина]
+var _area_polys: Array = []         # [Rect2, многоугольник] — площадки после подтяжки к дорогам
+# объёмная трава (10.12): где земля закрыта (дороги, бордюры, площадки, дома, вода) — травы нет
+var _cover: Array = []              # многоугольники XZ
+var _cover_cells := {}              # клетка 8 м -> номера многоугольников
+const LAWN_TILE := 4                # кусок травы — 4×4 клетки рельефа (32 м)
 # живые изгороди в центре — объём из карточек листвы (шейдер листьев деревьев)
 var hv := PackedVector3Array()
 var hn := PackedVector3Array()
@@ -95,6 +107,7 @@ const M_GROUND := 4     # земля: цвет вершины — веса тр�
 const M_CUT := 5        # плитка с вырезом (только в мелких деталях)
 const M_UV := 6         # плитка по своим UV2 (в повторах картинки): панели по сетке панелей, кора по кругу; альфа цвета — побелка (0 = белое)
 const M_ROAD := 7       # асфальт с разбитыми кусками: альфа цвета 0 — целый, 0.5 — разбитый кусок (трещины, крошка), 1 — яма
+const M_PATH := 8       # плитка вдоль дорожки: UV2 — метры вдоль и поперёк (ряды плитки по направлению дорожки)
 
 ## Доля разбитых кусков дороги по классу (решение 05.12): жилые 5–10 %, дворы и проезды 15–25 %.
 const DMG_RANGE := {2: Vector2(0.05, 0.10), 3: Vector2(0.15, 0.25)}
@@ -125,7 +138,17 @@ static func build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var b := ChunkBuilder.new()
 	return b._build(c, with_shape)
 
+static var prof := false
+static var debug_xz := Vector2(1e9, 1e9)
+var _pt := 0
+func _pp(what: String) -> void:
+	if prof:
+		var t := Time.get_ticks_usec()
+		print("[prof] %s %.0f мс" % [what, (t - _pt) / 1000.0])
+		_pt = t
+
 func _build(c: Vector2i, with_shape: bool) -> Dictionary:
+	_pt = Time.get_ticks_usec()
 	var D := CityData
 	_ck = "%d_%d" % [c.x, c.y]
 	_cc = c
@@ -136,6 +159,7 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 	var water: ArrayMesh = null
 	if rec.y > 0:
 		water = _features(rec.x)
+	_pp("данные")
 	for q: Array in D.local_props.get(_ck, []):
 		var lp := Vector3(q[1], q[3], q[2])
 		if not (_clip and _cleared(lp)):
@@ -212,6 +236,11 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		out["tris_detail"] = ei.size() / 3
 	if not rtrees.is_empty():
 		out["rtrees"] = rtrees
+	_pp("до травы")
+	var lawn := _lawn()
+	_pp("трава")
+	if not lawn.is_empty():
+		out["lawn"] = lawn
 	if not hi.is_empty():
 		var ha := []
 		ha.resize(Mesh.ARRAY_MAX)
@@ -251,6 +280,349 @@ var _org := Vector3.ZERO
 
 func _cleared(local: Vector3) -> bool:
 	return PilotBuildings.clears(_org.x + local.x, _org.z + local.z)
+
+## Осевая разметка в центре: жилые улицы шириной от 6.5 м (две полосы) без своей линии в данных получают
+## прерывистую ось. Не рисуется на перекрёстках (внутри другой проезжей части) и там, где линия уже есть.
+func _center_lines() -> void:
+	for ri in _rlist.size():
+		var r: Array = _rlist[ri]
+		if int(r[2]) != 2 or float(r[1]) < 6.5 or int(r[4]) != 0:
+			continue
+		var pts: PackedVector3Array = r[0]
+		var mid := pts[pts.size() / 2]
+		if not HouseBuilder.in_region(_org.x + mid.x, _org.z + mid.z):
+			continue
+		var rmn := Vector2(pts[0].x, pts[0].z)
+		var rmx := rmn
+		for q in pts:
+			rmn = rmn.min(Vector2(q.x, q.z)); rmx = rmx.max(Vector2(q.x, q.z))
+		var cand := []      # чужие проезжие части рядом: [a, b, (полуширина + 1.5)²]
+		for oj in _rlist.size():
+			var o: Array = _rlist[oj]
+			var oc: int = o[2]
+			if oj == ri or oc > 4 or oc == 7:
+				continue
+			var op: PackedVector3Array = o[0]
+			var ohw := float(o[1]) * 0.5 + 1.5
+			for k in op.size() - 1:
+				var a := Vector2(op[k].x, op[k].z)
+				var b := Vector2(op[k + 1].x, op[k + 1].z)
+				if Rect2(rmn, rmx - rmn).grow(ohw).intersects(Rect2(a.min(b), (a - b).abs())):
+					cand.append([a, b, ohw * ohw])
+		var keep := func(q: Vector2) -> bool:
+			var key := Vector2i(int(floor(q.x / 2.0)), int(floor(q.y / 2.0)))
+			for dx in range(-1, 2):
+				for dz in range(-1, 2):
+					if _marks.has(key + Vector2i(dx, dz)):
+						return false
+			for cs: Array in cand:
+				var a: Vector2 = cs[0]
+				var ab: Vector2 = (cs[1] as Vector2) - a
+				var l2 := ab.length_squared()
+				if l2 < 0.0001:
+					continue
+				var t := clampf((q - a).dot(ab) / l2, 0.0, 1.0)
+				if q.distance_squared_to(a + ab * t) < float(cs[2]):
+					return false
+			return true
+		var lifted := PackedVector3Array()
+		for q in pts:
+			lifted.append(q + Vector3(0.0, 0.02, 0.0))
+		for run: PackedVector3Array in _runs_where(lifted, keep):
+			if Vector2(run[run.size() - 1].x - run[0].x, run[run.size() - 1].z - run[0].z).length() > 6.0:
+				_line(run, 0.12, 1, int(mid.x * 7.0) + int(mid.z * 13.0))
+
+# ---------- объёмная трава ----------
+func _add_cover(poly: PackedVector2Array) -> void:
+	if poly.size() < 3:
+		return
+	var id := _cover.size()
+	_cover.append(poly)
+	var r := _rect_of(poly)
+	var C := CityData.CELL
+	for gi in range(int(floor(r.position.x / C)), int(floor(r.end.x / C)) + 1):
+		for gj in range(int(floor(r.position.y / C)), int(floor(r.end.y / C)) + 1):
+			var key := Vector2i(gi, gj)
+			if not _cover_cells.has(key):
+				_cover_cells[key] = PackedInt32Array()
+			(_cover_cells[key] as PackedInt32Array).append(id)
+
+## Кусок клетки без покрытий. Если покрытие лежит внутри куска целиком (дыра), кусок делится на 4 и так до 1 м.
+func _open_parts(sq: PackedVector2Array, ids: PackedInt32Array, depth: int) -> Array:
+	var parts: Array = [sq]
+	for id in ids:
+		var cp: PackedVector2Array = _cover[id]
+		var nxt: Array = []
+		for pc: PackedVector2Array in parts:
+			var res := Geometry2D.clip_polygons(pc, cp)
+			var hole := false
+			for q: PackedVector2Array in res:
+				if Geometry2D.is_polygon_clockwise(q):
+					hole = true
+			if not hole:
+				nxt.append_array(res)
+				continue
+			if depth >= 3:
+				continue      # дыра в куске меньше метра — кусок без травы
+			var r := _rect_of(pc)
+			var h := r.size * 0.5
+			for qx in 2:
+				for qz in 2:
+					var sub := PackedVector2Array([r.position + Vector2(qx * h.x, qz * h.y), r.position + Vector2((qx + 1) * h.x, qz * h.y),
+						r.position + Vector2((qx + 1) * h.x, (qz + 1) * h.y), r.position + Vector2(qx * h.x, (qz + 1) * h.y)])
+					for sp: PackedVector2Array in Geometry2D.intersect_polygons(sub, pc):
+						if not Geometry2D.is_polygon_clockwise(sp):
+							nxt.append_array(_open_parts(sp, PackedInt32Array([id]), depth + 1))
+		parts = nxt
+		if parts.is_empty():
+			break
+	return parts
+
+## Трава слоями поверх земли: по кускам 32 м — сетка той же формы, что земля (те же треугольники рельефа),
+## без мест под дорогами, площадками, домами. Цвет вершины — веса земли (сколько здесь травы).
+func _lawn() -> Array:
+	var D := CityData
+	var C := D.CELL
+	var i0 := _cc.x * D.CPC
+	var j0 := _cc.y * D.CPC
+	var tiles := []
+	for tj in range(0, D.CPC, LAWN_TILE):
+		for ti in range(0, D.CPC, LAWN_TILE):
+			var lv := PackedVector3Array()
+			var lc := PackedColorArray()
+			var li := PackedInt32Array()
+			for j in range(tj, tj + LAWN_TILE):
+				for i in range(ti, ti + LAWN_TILE):
+					var w00: Color = GROUND_W[mini(D.cover_at_cell(i0 + i, j0 + j), GROUND_W.size() - 1)]
+					var w10: Color = GROUND_W[mini(D.cover_at_cell(i0 + i + 1, j0 + j), GROUND_W.size() - 1)]
+					var w01: Color = GROUND_W[mini(D.cover_at_cell(i0 + i, j0 + j + 1), GROUND_W.size() - 1)]
+					var w11: Color = GROUND_W[mini(D.cover_at_cell(i0 + i + 1, j0 + j + 1), GROUND_W.size() - 1)]
+					if maxf(maxf(w00.r, w10.r), maxf(w01.r, w11.r)) < 0.3:
+						continue
+					var x0 := i * C
+					var z0 := j * C
+					var sq := PackedVector2Array([Vector2(x0, z0), Vector2(x0 + C, z0), Vector2(x0 + C, z0 + C), Vector2(x0, z0 + C)])
+					# квадрат режется по диагонали рельефа (как треугольники земли), чтобы трава лежала ровно на них
+					var tris := [PackedVector2Array([sq[0], sq[1], sq[3]]), PackedVector2Array([sq[1], sq[2], sq[3]])]
+					var ids: PackedInt32Array = _cover_cells.get(Vector2i(i, j), PackedInt32Array())
+					var dbg := prof and Vector2(_org.x + x0 + 4.0, _org.z + z0 + 4.0).distance_to(debug_xz) < 12.0
+					if dbg:
+						for id in ids:
+							print("[lawn] клетка ", Vector2i(i, j), " покрытие ", id, " ", _cover[id])
+					for tr: PackedVector2Array in tris:
+						if dbg:
+							for pc: PackedVector2Array in _open_parts(tr, ids, 0):
+								print("[lawn]   кусок ", pc, " треуг ", Geometry2D.triangulate_polygon(pc).size() / 3)
+						for pc: PackedVector2Array in _open_parts(tr, ids, 0):
+							if _clip:
+								var cc := Vector2.ZERO
+								for q in pc:
+									cc += q
+								cc /= pc.size()
+								if _cleared(Vector3(cc.x, 0.0, cc.y)):
+									continue
+							var tri := Geometry2D.triangulate_polygon(pc)
+							if tri.is_empty():
+								continue
+							var b0 := lv.size()
+							for q in pc:
+								var fx := (q.x - x0) / C
+								var fz := (q.y - z0) / C
+								lv.push_back(Vector3(q.x, D.height_at(_org.x + q.x, _org.z + q.y) + 0.004, q.y))
+								var wc: Color
+								if fx + fz <= 1.0:
+									wc = w00 + (w10 - w00) * fx + (w01 - w00) * fz
+								else:
+									wc = w11 + (w01 - w11) * (1.0 - fx) + (w10 - w11) * (1.0 - fz)
+								lc.push_back(wc)
+							for t in range(0, tri.size(), 3):
+								var a := pc[tri[t]]
+								var b := pc[tri[t + 1]]
+								var d := pc[tri[t + 2]]
+								if (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0.0:
+									li.push_back(b0 + tri[t]); li.push_back(b0 + tri[t + 1]); li.push_back(b0 + tri[t + 2])
+								else:
+									li.push_back(b0 + tri[t]); li.push_back(b0 + tri[t + 2]); li.push_back(b0 + tri[t + 1])
+			if li.is_empty():
+				continue
+			var ln := PackedVector3Array()
+			ln.resize(lv.size())
+			ln.fill(Vector3.UP)
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = lv
+			arr[Mesh.ARRAY_NORMAL] = ln
+			arr[Mesh.ARRAY_COLOR] = lc
+			arr[Mesh.ARRAY_INDEX] = li
+			var m := ArrayMesh.new()
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			tiles.append([Vector2((ti + LAWN_TILE * 0.5) * C, (tj + LAWN_TILE * 0.5) * C), m])
+	return tiles
+
+## Куски осей дорог (без рельсов) в прямоугольнике: [a, b, полуширина] (a, b — точки с высотой).
+func _segs_near(rc: Rect2) -> Array:
+	var out := []
+	for r: Array in _rlist:
+		if int(r[2]) == 7:
+			continue
+		var pts: PackedVector3Array = r[0]
+		var hw := float(r[1]) * 0.5
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			if rc.intersects(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(b.x - a.x), absf(b.z - a.z))).grow(hw)):
+				out.append([a, b, hw])
+	return out
+
+## Высота площади (стоянки, площадки) в точке: у дорог — по их полотну (стоянка между проезжими частями лежит
+## вровень с ними, а не на земле метром ниже), вдали от дорог — по земле. Ниже земли не опускается.
+func _area_y(q: Vector2, segs: Array, org: Vector3) -> float:
+	var ty := CityData.height_at(org.x + q.x, org.z + q.y)
+	var sw := 1.0 / 144.0
+	var sy := ty * sw
+	for sg: Array in segs:
+		var a: Vector3 = sg[0]
+		var b: Vector3 = sg[1]
+		var ab := Vector2(b.x - a.x, b.z - a.z)
+		var l2 := ab.length_squared()
+		var t := 0.0 if l2 < 0.0001 else clampf((q - Vector2(a.x, a.z)).dot(ab) / l2, 0.0, 1.0)
+		var c := a.lerp(b, t)
+		var d := maxf(q.distance_to(Vector2(c.x, c.z)) - float(sg[2]), 0.5)
+		if d > 20.0:
+			continue
+		var w := 1.0 / (d * d)
+		sw += w
+		sy += c.y * w
+	return maxf(ty + 0.06, sy / sw - 0.02)
+
+## Дорога, до края которой от q щель 0.1–maxd м (самая широкая щель): [щель, единичный вектор от оси к q] или [].
+func _gap_road(q: Vector2, maxd: float) -> Array:
+	var best := []
+	for r: Array in _rlist:
+		if int(r[2]) == 7:
+			continue
+		var pts: PackedVector3Array = r[0]
+		var hw := float(r[1]) * 0.5
+		var rd := 1e9
+		var rs := Vector2.ZERO
+		for k in pts.size() - 1:
+			var a := Vector2(pts[k].x, pts[k].z)
+			var b := Vector2(pts[k + 1].x, pts[k + 1].z)
+			var ab := b - a
+			var l2 := ab.length_squared()
+			if l2 < 0.0001:
+				continue
+			var c := a + ab * clampf((q - a).dot(ab) / l2, 0.0, 1.0)
+			var d := q.distance_to(c) - hw
+			if d < rd:
+				rd = d
+				rs = (q - c).normalized() if q.distance_to(c) > 0.05 else Vector2(-ab.y, ab.x).normalized()
+		if rd > 0.1 and rd < maxd and (best.is_empty() or rd > float(best[0])):
+			best = [rd, rs]
+	return best
+
+## Ближняя дорога к точке q: kind 0 — проезжая часть (классы 0–4), 1 — дорожка (5, 6, плитка).
+## Ответ: [расстояние до оси, точка на оси, единичный вектор от оси к q, полуширина, класс] или [] если дальше maxd.
+func _nearest_road(q: Vector2, kind: int, maxd: float, outside_only := false) -> Array:
+	var best := []
+	var bd := maxd
+	for r: Array in _rlist:
+		var cls: int = r[2]
+		if cls == 7:
+			continue
+		var foot := cls >= 5 or _is_tile_road(cls, int(r[4]))
+		if (kind == 0 and foot) or (kind == 1 and not foot):   # 2 — любая
+			continue
+		var pts: PackedVector3Array = r[0]
+		var hw := float(r[1]) * 0.5
+		for k in pts.size() - 1:
+			var a := Vector2(pts[k].x, pts[k].z)
+			var b := Vector2(pts[k + 1].x, pts[k + 1].z)
+			var ab := b - a
+			var l2 := ab.length_squared()
+			if l2 < 0.0001:
+				continue
+			var t := clampf((q - a).dot(ab) / l2, 0.0, 1.0)
+			var c := a + ab * t
+			var d := q.distance_to(c) - hw
+			if outside_only and d <= 0.0:
+				continue
+			if d < bd:
+				bd = d
+				var sd := q - c
+				if sd.length() < 0.05:
+					sd = Vector2(-ab.y, ab.x)
+				best = [d, pts[k].lerp(pts[k + 1], t), sd.normalized(), hw, cls]
+	return best
+
+static func _is_tile_road(cls: int, surf: int) -> bool:
+	return cls != 7 and (surf == 1 or surf == 2 or (cls == 6 and surf != 3 and surf != 0))
+
+static func _rect_of(poly: PackedVector2Array) -> Rect2:
+	var r := Rect2(poly[0], Vector2.ZERO)
+	for q in poly:
+		r = r.expand(q)
+	return r
+
+## Плиточная дорожка — в список плитки: по куску на каждый отрезок.
+func _add_tile_poly(pts: PackedVector3Array, width: float) -> void:
+	var hw := width * 0.5
+	for k in pts.size() - 1:
+		var a := Vector2(pts[k].x, pts[k].z)
+		var b := Vector2(pts[k + 1].x, pts[k + 1].z)
+		var d := b - a
+		if d.length_squared() < 0.0001:
+			continue
+		d = d.normalized()
+		var nn := Vector2(-d.y, d.x) * hw
+		var q := PackedVector2Array([a - d * 0.3 + nn, b + d * 0.3 + nn, b + d * 0.3 - nn, a - d * 0.3 - nn])
+		_tile_polys.append([_rect_of(q), q])
+
+func _on_tile(q: Vector2) -> bool:
+	for tp: Array in _tile_polys:
+		var r: Rect2 = tp[0]
+		if r.has_point(q) and Geometry2D.is_point_in_polygon(q, tp[1]):
+			return true
+	return false
+
+## Куски линии вне плитки (шаг 0.5 м): асфальтовая дорожка обрывается у края плиточной, а не лежит на ней.
+func _runs_off_tiles(pts: PackedVector3Array) -> Array:
+	return _runs_where(pts, func(q: Vector2) -> bool: return not _on_tile(q))
+
+## Куски ломаной (шаг 0.5 м), где keep(точка) — истина; прямые участки прорежены.
+func _runs_where(pts: PackedVector3Array, keep: Callable) -> Array:
+	var runs := []
+	var cur := PackedVector3Array()
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		var seg := Vector2(b.x - a.x, b.z - a.z).length()
+		var ns := maxi(1, int(ceil(seg / 0.5)))
+		for i in ns + 1:
+			if i == 0 and k > 0:
+				continue
+			var q := a.lerp(b, float(i) / ns)
+			if not keep.call(Vector2(q.x, q.z)):
+				if cur.size() >= 2:
+					runs.append(cur)
+				cur = PackedVector3Array()
+			else:
+				cur.append(q)
+	if cur.size() >= 2:
+		runs.append(cur)
+	# точки 0.5 м — проредить по прямым кускам
+	var out := []
+	for rr: PackedVector3Array in runs:
+		var kp := PackedVector3Array([rr[0]])
+		for i in range(1, rr.size() - 1):
+			var d0 := Vector2(rr[i].x - kp[kp.size() - 1].x, rr[i].z - kp[kp.size() - 1].z)
+			var d1 := Vector2(rr[i + 1].x - rr[i].x, rr[i + 1].z - rr[i].z)
+			if d0.length() > 0.01 and d1.length() > 0.01 and absf(d0.normalized().cross(d1.normalized())) > 0.02:
+				kp.append(rr[i])
+		kp.append(rr[rr.size() - 1])
+		if Vector2(kp[kp.size() - 1].x - kp[0].x, kp[kp.size() - 1].z - kp[0].z).length() > 0.6:
+			out.append(kp)
+	return out
 
 ## Куски ломаной вне площадей: отрезок, который входит в площадь, обрезается точно по её краю.
 func _outside_runs(pts: PackedVector3Array) -> Array:
@@ -416,6 +788,7 @@ func _features(p: int) -> ArrayMesh:
 				if _clip and _cleared(Vector3((xa + xb) * 0.5, 0.0, (za + zb) * 0.5)):
 					i = i1
 					continue
+				_add_cover(PackedVector2Array([Vector2(xa, za), Vector2(xb, za), Vector2(xb, zb), Vector2(xa, zb)]))
 				wv.push_back(Vector3(xa, wy, za)); wv.push_back(Vector3(xb, wy, za)); wv.push_back(Vector3(xa, wy, zb))
 				wv.push_back(Vector3(xb, wy, za)); wv.push_back(Vector3(xb, wy, zb)); wv.push_back(Vector3(xa, wy, zb))
 				i = i1
@@ -445,8 +818,10 @@ func _features(p: int) -> ArrayMesh:
 			continue
 		if HouseBuilder.in_region(org.x + cxz.x, org.z + cxz.y):
 			_houses.append([poly, base_y, height, kind, seed_b, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6]])
+			_add_cover(poly)
 			continue
 		_building(poly, base_y, height, kind, seed_b, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
+		_add_cover(poly)
 	# дороги
 	var nr := g.decode_u16(p); p += 2
 	for _r in nr:
@@ -467,11 +842,8 @@ func _features(p: int) -> ArrayMesh:
 				_streets_all.append(sv)
 				if cls <= 1:
 					_streets_main.append(sv)
-		if _clip:
-			for run: PackedVector3Array in _outside_runs(pts):
-				_road(run, width, cls, flags, surf)
-		else:
-			_road(pts, width, cls, flags, surf)
+		_rlist.append([pts, width, cls, flags, surf])
+	_pp("чтение дорог")
 	# заборы и стены
 	var nbar := g.decode_u16(p); p += 2
 	for _w in nbar:
@@ -502,10 +874,13 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			pts[k] = Vector3(g.decode_s16(p) * U, g.decode_s16(p + 4) * 0.01, g.decode_s16(p + 2) * U)
 			p += 6
+		if ltype == 0 or ltype == 1:
+			for q in pts:
+				_marks[Vector2i(int(floor(q.x / 2.0)), int(floor(q.z / 2.0)))] = true
 		var lruns: Array = _outside_runs(pts) if _clip else [pts]
 		for run: PackedVector3Array in lruns:
 			if ltype == 10:
-				_curb(run)
+				_curb_runs.append(run)     # бордюры — после площадей: им нужно знать, что за ними
 			else:
 				_line(run, lw, ltype, p)
 	# наклейки: зебры, стоп-линии, люки, решётки, заплаты
@@ -541,6 +916,27 @@ func _features(p: int) -> ArrayMesh:
 			if _cleared(Vector3(ac.x, 0.0, ac.y)):
 				continue
 		_area(apoly, asurf)
+		if asurf >= 1:
+			_tile_polys.append([_rect_of(apoly), apoly])
+	_pp("площади")
+	# дороги: плитка — как есть; асфальтовые дорожки — без кусков, что лежат на плитке
+	for r: Array in _rlist:
+		if _is_tile_road(int(r[2]), int(r[4])):
+			_add_tile_poly(r[0], float(r[1]))
+	for r: Array in _rlist:
+		var rp: PackedVector3Array = r[0]
+		var runs: Array = _outside_runs(rp) if _clip else [rp]
+		for run: PackedVector3Array in runs:
+			if int(r[2]) >= 4 and not _is_tile_road(int(r[2]), int(r[4])) and not _tile_polys.is_empty():
+				for run2: PackedVector3Array in _runs_off_tiles(run):
+					_road(run2, r[1], r[2], r[3], r[4])
+			else:
+				_road(run, r[1], r[2], r[3], r[4])
+	for run: PackedVector3Array in _curb_runs:
+		_curb(run)
+	_pp("дороги")
+	_center_lines()
+	_pp("оси")
 	if wv.is_empty():
 		return null
 	var wn := PackedVector3Array()
@@ -910,8 +1306,11 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 	else:
 		L = CityTex.A01; target = 0.14          # тротуары — асфальт без ям
 	var damaged := dmg.y > 0.0
-	_mt(L, M_ROAD if damaged else M_TILE)
+	var path_uv := _is_tile_road(cls, surf)
+	_mt(L, M_ROAD if damaged else (M_PATH if path_uv else M_TILE))
 	c = _tm(L, target, sh2)
+	# кто сверху на перекрёстке: главная над второстепенной, дорога над тротуаром — без мерцания и чересполосицы
+	var lift := 0.035 if cls <= 1 else (0.025 if cls <= 3 else (0.018 if cls == 4 else (0.014 if path_uv else 0.01)))
 	var org := CityData.chunk_origin(_cc)
 	var wk := PackedFloat32Array()
 	wk.resize(n)
@@ -926,6 +1325,8 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 	var base := v.size()
 	var sides := PackedVector3Array()
 	sides.resize(n * 2)
+	var cov := PackedVector2Array()
+	var cov2 := PackedVector2Array()
 	for k in n:
 		var d0 := Vector2.ZERO
 		var d1 := Vector2.ZERO
@@ -941,8 +1342,11 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 		if k > 0 and k < n - 1:
 			scale = 1.0 / maxf(0.5, d.dot(d1))
 		var off := Vector3(d.y, 0.0, -d.x) * (hw * scale)
-		var a := pts[k] + off
-		var b := pts[k] - off
+		var cw_off := Vector3(d.y, 0.0, -d.x) * ((hw + 0.12) * scale)
+		cov.append(Vector2(pts[k].x + cw_off.x, pts[k].z + cw_off.z))
+		cov2.append(Vector2(pts[k].x - cw_off.x, pts[k].z - cw_off.z))
+		var a := pts[k] + off + Vector3(0.0, lift, 0.0)
+		var b := pts[k] - off + Vector3(0.0, lift, 0.0)
 		sides[k * 2] = a
 		sides[k * 2 + 1] = b
 		v.push_back(a); v.push_back(b)
@@ -956,6 +1360,17 @@ func _road(pts: PackedVector3Array, width: float, cls: int, flags: int, surf: in
 			continue
 		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
 		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
+	for k in n - 1:
+		_add_cover(PackedVector2Array([cov[k], cov[k + 1], cov2[k + 1], cov2[k]]))
+	if path_uv:
+		# метры вдоль оси (ряды плитки по дорожке) и поперёк
+		_sync()
+		var s_al := 0.0
+		for k in n:
+			if k > 0:
+				s_al += Vector2(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z).length()
+			uv2[base + k * 2] = Vector2(s_al, hw)
+			uv2[base + k * 2 + 1] = Vector2(s_al, -hw)
 	if skirt:
 		# борт дороги — бетон бордюра (раньше асфальт с альфой 0.8 = «яма»: чёрная полоса вдоль края над газоном)
 		_mt(CityTex.G01, M_TILE)
@@ -976,12 +1391,34 @@ func _area(poly: PackedVector2Array, surf: int) -> void:
 		return
 	var lt: Array = AREA_LAYERS[mini(surf, 3)]
 	var L: int = lt[0]
-	_mt(L, M_TILE)
+	var tiled := surf >= 1
+	_mt(L, M_PATH if tiled else M_TILE)
 	var c := _tm(L, float(lt[1]), 1.0)
+	# плитка площадки — рядами вдоль её самой длинной стороны
+	var ax := Vector2(1.0, 0.0)
+	var bl := 0.0
+	for i in poly.size():
+		var e := poly[(i + 1) % poly.size()] - poly[i]
+		if e.length() > bl:
+			bl = e.length()
+			ax = e / maxf(e.length(), 0.001)
+	var ay := Vector2(-ax.y, ax.x)
 	var org := CityData.chunk_origin(_cc)
+	# углы, не дошедшие до соседней дороги на 2.5 м, дотягиваются под её край — без щели с землёй между ними
+	poly = poly.duplicate()
+	# угол может стоять на краю одной дороги и не доходить до другой: тянем к самой дальней из недотянутых (до 2.5 м)
+	for i in poly.size():
+		for _it in 2:
+			var fr := _gap_road(poly[i], 2.5)
+			if fr.is_empty():
+				break
+			poly[i] -= (fr[1] as Vector2) * (float(fr[0]) + 0.3)
 	var mn := poly[0]; var mx := poly[0]
 	for q in poly:
 		mn = mn.min(q); mx = mx.max(q)
+	var segs := _segs_near(Rect2(mn, mx - mn).grow(20.0))
+	_add_cover(poly)
+	_area_polys.append([Rect2(mn, mx - mn), poly])
 	const CS := 8.0
 	for gx in range(int(floor(mn.x / CS)), int(ceil(mx.x / CS))):
 		for gz in range(int(floor(mn.y / CS)), int(ceil(mx.y / CS))):
@@ -992,9 +1429,13 @@ func _area(poly: PackedVector2Array, surf: int) -> void:
 					continue
 				var base := v.size()
 				for q in piece:
-					v.push_back(Vector3(q.x, CityData.height_at(org.x + q.x, org.z + q.y) + 0.06, q.y))
+					v.push_back(Vector3(q.x, _area_y(q, segs, org), q.y))
 					nrm.push_back(Vector3.UP)
 					col.push_back(c)
+				if tiled:
+					_sync()
+					for i in piece.size():
+						uv2[base + i] = Vector2(piece[i].dot(ax), piece[i].dot(ay))
 				for t in range(0, tri.size(), 3):
 					var a := piece[tri[t]]
 					var b := piece[tri[t + 1]]
@@ -1091,7 +1532,9 @@ func _pothole(a: int, c: Color, width: float, org: Vector3) -> bool:
 # ---------- детали дорог ----------
 func _dquad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var base := dv.size()
-	dv.push_back(a); dv.push_back(b); dv.push_back(c); dv.push_back(d)
+	# разметка — над поднятым полотном (главные дороги подняты на 3.5 см, см. _road)
+	var lift := Vector3(0.0, 0.03, 0.0)
+	dv.push_back(a + lift); dv.push_back(b + lift); dv.push_back(c + lift); dv.push_back(d + lift)
 	for _k in 4:
 		dc.push_back(color)
 	di.push_back(base); di.push_back(base + 1); di.push_back(base + 2)
@@ -1147,59 +1590,120 @@ func _line(pts: PackedVector3Array, width: float, ltype: int, seed_i: int) -> vo
 		s += seg
 
 ## Бордюр: дорога слева от линии. Скат к дороге, полка, откос наружу.
+## Бордюр: дорога слева от линии. Камень (скат к дороге, полка), за ним полоса земли с откосом и стенка вниз.
+## Если за бордюром не газон, а площадка или другая дорога вровень с полотном (стоянка между проезжими частями,
+## тротуар), — полосы и откоса нет: у камня только задняя грань до уровня площадки.
 func _curb(pts: PackedVector3Array) -> void:
 	var n := pts.size()
 	if n < 2:
 		return
-	var offs: Array[float] = [0.0, 0.17, 0.36, 1.05]
-	var ups: Array[float] = [0.0, 0.13, 0.13, -0.30]
-	# сам бордюр — бетон; полоса за ним — земля с травой (отдельные вершины, чтобы не смешивать материалы)
+	var flush := PackedByteArray()
+	flush.resize(n)
+	for k in n:
+		var r := -_left(pts, k)
+		flush[k] = 1 if _paved_at(Vector2(pts[k].x + r.x * 0.75, pts[k].z + r.z * 0.75)) else 0
+	for k in n - 1:
+		var r0 := -_left(pts, k)
+		var r1 := -_left(pts, k + 1)
+		_add_cover(PackedVector2Array([Vector2(pts[k].x, pts[k].z), Vector2(pts[k + 1].x, pts[k + 1].z),
+			Vector2(pts[k + 1].x + r1.x * 1.1, pts[k + 1].z + r1.z * 1.1), Vector2(pts[k].x + r0.x * 1.1, pts[k].z + r0.z * 1.1)]))
+	# профиль точки k: 0 у дороги, 1 верх ската, 2 задний верх камня, 3 задний низ камня, 4 конец полосы земли
+	var prof := func(k: int) -> Array:
+		if flush[k] == 1:
+			return [[0.0, 0.0], [0.17, 0.13], [0.36, 0.13], [0.36, -0.05], [0.36, -0.05]]
+		return [[0.0, 0.0], [0.17, 0.13], [0.36, 0.13], [0.36, 0.13], [1.05, -0.30]]
+	# камень — бетон
 	_mt(CityTex.G01, M_TILE)
 	var cc := _tm(CityTex.G01, 0.30, 1.0)
 	var base := v.size()
 	for k in n:
 		var r := -_left(pts, k)
-		for m in 3:
-			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
+		var pr: Array = prof.call(k)
+		for m in 4:
+			v.push_back(pts[k] + r * float(pr[m][0]) + Vector3(0.0, float(pr[m][1]), 0.0))
 			nrm.push_back(Vector3.UP)
 			col.push_back(cc if m < 2 else cc * 1.06)
 	for k in n - 1:
-		for m in 2:
-			var a := base + k * 3 + m
-			# a = ближе к дороге, a+1 = дальше; следующий ряд +3
-			idx.push_back(a); idx.push_back(a + 3); idx.push_back(a + 1)
-			idx.push_back(a + 1); idx.push_back(a + 3); idx.push_back(a + 4)
-	# торцы: закрываем профиль с обеих сторон
-	for e: int in [base, base + (n - 1) * 3]:
+		for m in 3:
+			var a := base + k * 4 + m
+			idx.push_back(a); idx.push_back(a + 4); idx.push_back(a + 1)
+			idx.push_back(a + 1); idx.push_back(a + 4); idx.push_back(a + 5)
+	for e: int in [base, base + (n - 1) * 4]:
 		idx.push_back(e); idx.push_back(e + 1); idx.push_back(e + 2)
 		idx.push_back(e); idx.push_back(e + 2); idx.push_back(e + 1)
+		idx.push_back(e); idx.push_back(e + 2); idx.push_back(e + 3)
+		idx.push_back(e); idx.push_back(e + 3); idx.push_back(e + 2)
+	# полоса земли за камнем (там, где за ним газон)
 	_mt(255, M_GROUND)
 	var vb := v.size()
 	for k in n:
 		var r := -_left(pts, k)
-		for m in [2, 3]:
-			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
+		var pr: Array = prof.call(k)
+		for m in [3, 4]:
+			v.push_back(pts[k] + r * float(pr[m][0]) + Vector3(0.0, float(pr[m][1]), 0.0))
 			nrm.push_back(Vector3.UP)
 			col.push_back(GROUND_W[5])
 	for k in n - 1:
+		if flush[k] == 1 and flush[k + 1] == 1:
+			continue
 		var a := vb + k * 2
 		idx.push_back(a); idx.push_back(a + 2); idx.push_back(a + 1)
 		idx.push_back(a + 1); idx.push_back(a + 2); idx.push_back(a + 3)
+	# торцы полосы и стенка вниз — земля по стене (не растянутая картинка травы)
+	_mt(CityTex.A11, M_TILE)
+	var soil := Color(0.42, 0.42, 0.42)
 	for k: int in [0, n - 1]:
+		if flush[k] == 1:
+			continue
 		var r := -_left(pts, k)
+		var pr: Array = prof.call(k)
+		var p0 := pts[k] + Vector3(0.0, -0.3, 0.0)
+		var p1 := pts[k] + r * float(pr[3][0]) + Vector3(0.0, float(pr[3][1]), 0.0)
+		var p2 := pts[k] + r * float(pr[4][0]) + Vector3(0.0, float(pr[4][1]), 0.0)
 		var e := v.size()
-		for m in [0, 2, 3]:
-			v.push_back(pts[k] + r * offs[m] + Vector3(0.0, ups[m], 0.0))
+		for q in [p0, p1, p2]:
+			v.push_back(q)
 			nrm.push_back(Vector3.UP)
-			col.push_back(GROUND_W[5])
+			col.push_back(soil)
 		idx.push_back(e); idx.push_back(e + 1); idx.push_back(e + 2)
 		idx.push_back(e); idx.push_back(e + 2); idx.push_back(e + 1)
-	_mt(CityTex.A11, M_TILE)
 	for k in n - 1:
+		if flush[k] == 1 and flush[k + 1] == 1:
+			continue
 		var o := v[vb + k * 2 + 1]
 		var o2 := v[vb + k * 2 + 3]
-		_wall(o2, o, o2.y - 1.2, o.y - 1.2, o2.y, o.y, Color(0.42, 0.42, 0.42))
+		_wall(o2, o, o2.y - 1.2, o.y - 1.2, o2.y, o.y, soil)
 	_plain()
+
+## Точка лежит на площадке или на полотне дороги (не на газоне).
+func _paved_at(q: Vector2) -> bool:
+	for ap: Array in _area_polys:
+		if (ap[0] as Rect2).grow(0.5).has_point(q) and Geometry2D.is_point_in_polygon(q, ap[1]):
+			return true
+	if _seg_grid.is_empty():
+		for r: Array in _rlist:
+			if int(r[2]) == 7:
+				continue
+			var pts: PackedVector3Array = r[0]
+			var hw := float(r[1]) * 0.5
+			for k in pts.size() - 1:
+				var a := Vector2(pts[k].x, pts[k].z)
+				var b := Vector2(pts[k + 1].x, pts[k + 1].z)
+				var rc := Rect2(a.min(b), (a - b).abs()).grow(hw)
+				for gi in range(int(floor(rc.position.x / 16.0)), int(floor(rc.end.x / 16.0)) + 1):
+					for gj in range(int(floor(rc.position.y / 16.0)), int(floor(rc.end.y / 16.0)) + 1):
+						var key := Vector2i(gi, gj)
+						if not _seg_grid.has(key):
+							_seg_grid[key] = []
+						(_seg_grid[key] as Array).append([a, b, hw])
+	for sg: Array in _seg_grid.get(Vector2i(int(floor(q.x / 16.0)), int(floor(q.y / 16.0))), []):
+		var a: Vector2 = sg[0]
+		var ab: Vector2 = (sg[1] as Vector2) - a
+		var l2 := ab.length_squared()
+		var t := 0.0 if l2 < 0.0001 else clampf((q - a).dot(ab) / l2, 0.0, 1.0)
+		if q.distance_to(a + ab * t) < float(sg[2]):
+			return true
+	return false
 
 ## Наклейка на дороге. yaw — направление дороги в градусах, slope — уклон вдоль неё.
 func _decal(dtype: int, c: Vector3, yaw: float, slope: float, a: float, b: float) -> void:
@@ -1390,6 +1894,17 @@ func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
 	if ptype >= 21 and ptype <= 24 and HouseBuilder.in_region(_org.x + p.x, _org.z + p.z):
 		_ent_props.append([Vector2(p.x, p.z), yaw, ptype])
 		return
+	# лавка — к ближней дорожке, сиденьем к ней; знак — на край ближней проезжей части, лицом к встречным машинам
+	if ptype == 7 or ptype == 5:
+		var nr := _nearest_road(Vector2(p.x, p.z), 1 if ptype == 7 else 0, 8.0 if ptype == 7 else 12.0)
+		if not nr.is_empty():
+			var ax: Vector3 = nr[1]
+			var side: Vector2 = nr[2]
+			var q := Vector2(ax.x, ax.z) + side * (float(nr[3]) + (0.6 if ptype == 7 else 0.45))
+			var gy := CityData.height_at(_org.x + q.x, _org.z + q.y)
+			p = Vector3(q.x, maxf(gy, ax.y - 0.05), q.y)
+			var fv := -side if ptype == 7 else Vector2(-side.y, side.x)
+			yaw = rad_to_deg(atan2(fv.x, fv.y))
 	var th := deg_to_rad(yaw)
 	var f := Vector3(sin(th), 0.0, cos(th))
 	var r := Vector3(f.z, 0.0, -f.x)

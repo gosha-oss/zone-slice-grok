@@ -35,6 +35,11 @@ var _detail_mat: Material
 var _house_mat: ShaderMaterial       # дома конструктора (центр): стены, рамы, детали
 var _house_glass_mat: ShaderMaterial # их стёкла с комнатами
 var _hedge_mat: ShaderMaterial       # живые изгороди в центре (карточки листвы)
+var _grass_mat: Material             # объёмная трава слоями (city_grass.gdshader)
+var _lawn: Array = []                # [MultiMeshInstance3D, мировой центр куска, текущее число слоёв]
+var _lawn_t := 0.0
+@export var grass_layers: int = 18           # слоёв травы вблизи (дальше меньше)
+@export var grass_range: float = 44.0        # дальше травинок нет — только фото земли
 @export var house_near_range: float = 95.0    # рамы, отливы, двери, решётки
 @export var house_mid_range: float = 280.0    # кондиционеры, трубы, перила, антенны
 var tris_detail: int = 0
@@ -52,6 +57,13 @@ func _ready() -> void:
 	_decal_mat.roughness = 0.92
 	_mat = _city_material("res://world/city.gdshader")
 	_detail_mat = _city_material("res://world/city_detail.gdshader")
+	_grass_mat = _city_material("res://world/city_grass.gdshader")
+	if _grass_mat is ShaderMaterial:
+		(_grass_mat as ShaderMaterial).set_shader_parameter("far_end", grass_range)
+		var tf := CityTufts.new()
+		tf.name = "Tufts"
+		tf.streamer = self
+		add_child(tf)
 	_house_materials()
 	_water_mat = StandardMaterial3D.new()
 	_water_mat.albedo_color = ChunkBuilder.WATER_COLOR
@@ -157,6 +169,7 @@ func _process(_delta: float) -> void:
 	_apply_done()
 	_update_collision(pos)
 	_update_lights(pos, _delta)
+	_update_lawn(_delta)
 	if _far_mat:
 		_far_mat.set_shader_parameter("cam_pos", pos)
 		_far_mat.set_shader_parameter("near_r", maxf(0.0, view_radius - 420.0) if is_ready else 0.0)
@@ -262,6 +275,24 @@ func _apply_done() -> void:
 			lamps = res.lamps
 		if res.has("rtrees"):
 			RealTrees.attach(node, res.rtrees)
+		if res.has("lawn") and _grass_mat is ShaderMaterial:
+			for lt: Array in res.lawn:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = lt[1]
+				mm.instance_count = grass_layers
+				for li in grass_layers:
+					mm.set_instance_transform(li, Transform3D.IDENTITY)
+				mm.visible_instance_count = 0
+				var gm := MultiMeshInstance3D.new()
+				gm.multimesh = mm
+				gm.material_override = _grass_mat
+				gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				gm.extra_cull_margin = 0.3
+				gm.visible = false
+				node.add_child(gm)
+				var c2: Vector2 = lt[0]
+				_lawn.append([gm, Vector3(node.position.x + c2.x, 0.0, node.position.z + c2.y), 0])
 		_attach_houses(node, res)
 		add_child(node)
 		loaded[k] = {"node": node, "mesh": res.mesh, "body": null, "pending_shape": false, "tris": res.tris, "lamps": lamps, "cfaces": res.get("cfaces", PackedVector3Array()), "tris_detail": int(res.get("tris_detail", 0))}
@@ -290,6 +321,35 @@ func _attach_houses(node: Node3D, res: Dictionary) -> void:
 		if not bool(p[3]):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
+
+## Трава слоями: у ближних кусков все слои, дальше меньше (та же высота, реже слои), за grass_range — нет.
+func _update_lawn(delta: float) -> void:
+	_lawn_t -= delta
+	if _lawn_t > 0.0:
+		return
+	_lawn_t = 0.2
+	var cam := get_viewport().get_camera_3d()
+	var cp := cam.global_position if cam else focus()
+	var keep: Array = []
+	var half := ChunkBuilder.LAWN_TILE * CityData.CELL * 0.5
+	for e: Array in _lawn:
+		var gm: MultiMeshInstance3D = e[0]
+		if not is_instance_valid(gm):
+			continue
+		keep.append(e)
+		var c: Vector3 = e[1]
+		var dx := maxf(absf(cp.x - c.x) - half, 0.0)
+		var dz := maxf(absf(cp.z - c.z) - half, 0.0)
+		var d := sqrt(dx * dx + dz * dz)
+		var nl := 0
+		if d < grass_range:
+			nl = grass_layers if d < 10.0 else (12 if d < 20.0 else (8 if d < 30.0 else 5))
+		if nl != int(e[2]):
+			e[2] = nl
+			gm.visible = nl > 0
+			gm.multimesh.visible_instance_count = nl
+			gm.set_instance_shader_parameter("layers", maxi(nl, 1))
+	_lawn = keep
 
 func _attach_body(k: Vector2i, shape: Shape3D) -> void:
 	var e: Dictionary = loaded[k]

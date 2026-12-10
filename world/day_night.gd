@@ -52,9 +52,13 @@ func _ready() -> void:
 	env.ssao_power = 1.5
 	env.ssao_detail = 0.8
 	env.ssao_light_affect = 0.25        # контактная тень видна и на солнце
-	env.ssil_enabled = "--ssil" in OS.get_cmdline_user_args()   # (выкл.: на слабых видеокартах дорого) отражённый свет: от светлой плитки и газона на цоколь, под карнизы
-	env.ssil_radius = 4.0
-	env.ssil_intensity = 0.8
+	# отражённый свет (10.12 — включён): от светлой плитки и газона на цоколь, под карнизы и балконы, в арки.
+	# Считается в половину разрешения; F10 — выключить, если на слабой видеокарте тяжело (--nossil — сразу без него)
+	env.ssil_enabled = not ("--nossil" in OS.get_cmdline_user_args())
+	env.ssil_radius = 5.0
+	env.ssil_intensity = 1.0
+	env.ssil_sharpness = 0.98
+	env.ssil_normal_rejection = 1.0
 	env.glow_enabled = true             # лёгкое свечение ярких мест (небо, блики)
 	env.glow_intensity = 0.35
 	env.glow_strength = 0.9
@@ -62,7 +66,8 @@ func _ready() -> void:
 	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.0
-	env.adjustment_contrast = 1.05
+	env.adjustment_contrast = 1.0
+	env.adjustment_color_correction = _grade_lut()
 	env.fog_enabled = true
 	env.fog_density = FOG_DAY
 	env.fog_aerial_perspective = 0.85
@@ -90,6 +95,39 @@ func _ready() -> void:
 		if a.begins_with("--light="):
 			look = clampi(int(a.trim_prefix("--light=")), 0, 3)
 	_apply()
+
+func toggle_bounce() -> String:
+	var env := env_node.environment
+	env.ssil_enabled = not env.ssil_enabled
+	return "Отражённый свет: " + ("вкл" if env.ssil_enabled else "выкл")
+
+## Цвет кадра (10.12): как у снимка на хорошую камеру летом — тени чуть холоднее и глубже, свет теплее,
+## средние тона чуть насыщеннее, мягкая S-кривая. Таблица 33³ считается один раз при запуске.
+func _grade_lut() -> ImageTexture3D:
+	const N := 33
+	var imgs: Array[Image] = []
+	for b in N:
+		var img := Image.create(N, N, false, Image.FORMAT_RGB8)
+		for g in N:
+			for r in N:
+				var c := Vector3(r, g, b) / float(N - 1)
+				var l := c.dot(Vector3(0.2126, 0.7152, 0.0722))
+				# мягкая S-кривая: тени глубже, света не выбиваются
+				var sc := c * c * (Vector3(3.0, 3.0, 3.0) - 2.0 * c)
+				c = c.lerp(sc, 0.18)
+				# тени — к синему, света — к тёплому
+				var sh := 1.0 - smoothstep(0.0, 0.45, l)
+				var hi := smoothstep(0.45, 1.0, l)
+				c += Vector3(-0.012, 0.002, 0.020) * sh + Vector3(0.022, 0.008, -0.020) * hi
+				# средние тона насыщеннее
+				var l2 := c.dot(Vector3(0.2126, 0.7152, 0.0722))
+				var mid := 1.0 - absf(l2 - 0.5) * 2.0
+				c = Vector3(l2, l2, l2).lerp(c, 1.0 + 0.10 * mid)
+				img.set_pixel(r, g, Color(clampf(c.x, 0.0, 1.0), clampf(c.y, 0.0, 1.0), clampf(c.z, 0.0, 1.0)))
+		imgs.append(img)
+	var t := ImageTexture3D.new()
+	t.create(Image.FORMAT_RGB8, N, N, N, false, imgs)
+	return t
 
 func cycle_look() -> String:
 	look = (look + 1) % 4

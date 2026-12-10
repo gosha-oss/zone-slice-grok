@@ -14,6 +14,7 @@ func _ready() -> void:
 	var out := "/tmp/house_view.png"
 	var radius := 300.0
 	var absy := false
+	var more: Array = []
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cam="):
 			var f := a.trim_prefix("--cam=").split_floats(",")
@@ -29,6 +30,11 @@ func _ready() -> void:
 			cam.fov = float(a.trim_prefix("--fov="))
 		elif a == "--abs":
 			absy = true
+		elif a.begins_with("--more="):
+			# ещё кадры после первого: x,z,h,поворот,наклон[,1 = высота абсолютная];... → out_2.png, out_3.png …
+			for part in a.trim_prefix("--more=").split(";", false):
+				more.append(part.split_floats(","))
+	CityTufts.debug = true
 	GameClock.paused = true
 	GameClock.minutes = hour * 60.0
 	city.view_radius = radius
@@ -49,4 +55,22 @@ func _ready() -> void:
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out)
 	print("[view] снимок ", out, " квадратов ", city.loaded.size(), " треуг ", city.tris_total, " за ", (Time.get_ticks_msec() - t0) / 1000.0, " с")
+	var k := 2
+	for m: PackedFloat64Array in more:
+		var my := m[2] if (m.size() > 5 and m[5] > 0.5) else CityData.height_at(m[0], m[1]) + m[2]
+		cam.position = Vector3(m[0], my, m[1])
+		cam.rotation = Vector3(deg_to_rad(m[4]), deg_to_rad(m[3]), 0.0)
+		var t1 := Time.get_ticks_msec()
+		for _i in 3:
+			await get_tree().process_frame
+		while not (city.queue.is_empty() and city.pending.is_empty()):
+			await get_tree().process_frame
+			if Time.get_ticks_msec() - t1 > 300000:
+				break
+		for _i in 30:
+			await get_tree().process_frame
+		var o2 := out.get_basename() + "_%d.png" % k
+		get_viewport().get_texture().get_image().save_png(o2)
+		print("[view] снимок ", o2)
+		k += 1
 	get_tree().quit(0)

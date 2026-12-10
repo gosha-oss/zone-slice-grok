@@ -14,11 +14,13 @@ func _process(_d: float) -> void:
 		get_tree().quit(1)
 		return
 	var one := "--one" in OS.get_cmdline_user_args()
+	ChunkBuilder.prof = "--prof" in OS.get_cmdline_user_args()
 	var c0: Vector2i = cd.chunk_of(Vector3(HouseBuilder.CENTER.x, 0, HouseBuilder.CENTER.y))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--probe="):
 			var f := a.trim_prefix("--probe=").split_floats(",")
 			HouseBuilder.debug_at = Vector2(f[0], f[1])
+			ChunkBuilder.debug_xz = Vector2(f[0], f[1])
 			c0 = cd.chunk_of(Vector3(f[0], 0, f[1]))
 			one = true
 	var tot_ms := 0.0
@@ -35,7 +37,7 @@ func _process(_d: float) -> void:
 			var res := ChunkBuilder.build(c, false)
 			var ms := (Time.get_ticks_usec() - t0) / 1000.0
 			tot_ms += ms
-			var line := "[bench] %s %.0f мс домов %d" % [str(c), ms, int(res.get("houses", 0))]
+			var line := "[bench] %s %.0f мс домов %d трава кусков %d" % [str(c), ms, int(res.get("houses", 0)), (res.get("lawn", []) as Array).size()]
 			nh += int(res.get("houses", 0))
 			for key: String in tot:
 				var m: ArrayMesh = res.get(key)
