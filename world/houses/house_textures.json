@@ -1,0 +1,161 @@
+{
+ "A": [
+  {
+   "layer": 0,
+   "name": "brick_red",
+   "scan": "red_brick",
+   "size_m": 1.4,
+   "tint": 0
+  },
+  {
+   "layer": 1,
+   "name": "brick_orange",
+   "scan": "brick_wall_006",
+   "size_m": 3.0,
+   "tint": 0
+  },
+  {
+   "layer": 2,
+   "name": "brick_silicate",
+   "scan": "whitewashed_brick",
+   "size_m": 2.0,
+   "tint": 0
+  },
+  {
+   "layer": 3,
+   "name": "brick_yellow",
+   "scan": "yellow_bricks",
+   "size_m": 2.0,
+   "tint": 0
+  },
+  {
+   "layer": 4,
+   "name": "panel",
+   "scan": "concrete_wall_008",
+   "size_m": 2.7,
+   "tint": 1
+  },
+  {
+   "layer": 5,
+   "name": "plaster",
+   "scan": "white_stucco",
+   "size_m": 2.0,
+   "tint": 1
+  },
+  {
+   "layer": 6,
+   "name": "plaster_paint",
+   "scan": "painted_plaster_wall",
+   "size_m": 2.0,
+   "tint": 1
+  },
+  {
+   "layer": 7,
+   "name": "plaster_yellow",
+   "scan": "yellow_plaster",
+   "size_m": 2.0,
+   "tint": 0
+  },
+  {
+   "layer": 8,
+   "name": "plaster_old",
+   "scan": "grey_plaster",
+   "size_m": 1.0,
+   "tint": 1
+  },
+  {
+   "layer": 9,
+   "name": "tiles",
+   "scan": "rectangular_facade_tiles",
+   "size_m": 2.0,
+   "tint": 1
+  },
+  {
+   "layer": 10,
+   "name": "concrete",
+   "scan": "rough_concrete",
+   "size_m": 1.2,
+   "tint": 0
+  },
+  {
+   "layer": 11,
+   "name": "concrete_dirty",
+   "scan": "dirty_concrete",
+   "size_m": 3.0,
+   "tint": 0
+  },
+  {
+   "layer": 12,
+   "name": "concrete_form",
+   "scan": "concrete",
+   "size_m": 4.0,
+   "tint": 0
+  }
+ ],
+ "B": [
+  {
+   "layer": 0,
+   "name": "bitumen",
+   "scan": "bitumen",
+   "size_m": 20.0,
+   "tint": 0
+  },
+  {
+   "layer": 1,
+   "name": "slate",
+   "scan": "asbestos_sheet_02",
+   "size_m": 1.8,
+   "tint": 0
+  },
+  {
+   "layer": 2,
+   "name": "slate_old",
+   "scan": "asbestos_sheet",
+   "size_m": 2.0,
+   "tint": 0
+  },
+  {
+   "layer": 3,
+   "name": "metal_profile",
+   "scan": "box_profile_metal_sheet",
+   "size_m": 2.0,
+   "tint": 1
+  },
+  {
+   "layer": 4,
+   "name": "corrugated",
+   "scan": "corrugated_iron",
+   "size_m": 1.1,
+   "tint": 0
+  },
+  {
+   "layer": 5,
+   "name": "shutter",
+   "scan": "painted_metal_shutter",
+   "size_m": 2.0,
+   "tint": 1
+  },
+  {
+   "layer": 6,
+   "name": "metal_rusty",
+   "scan": "rusty_painted_metal",
+   "size_m": 2.2,
+   "tint": 0
+  },
+  {
+   "layer": 7,
+   "name": "metal_green",
+   "scan": "green_metal_rust",
+   "size_m": 1.0,
+   "tint": 1
+  },
+  {
+   "layer": 8,
+   "name": "wood_old",
+   "scan": "wood_peeling_paint_weathered",
+   "size_m": 0.8,
+   "tint": 0
+  }
+ ],
+ "source": "Poly Haven (CC0), фотосканы; обработка tools/houses/prep_textures.py"
+}

@@ -1,0 +1,34 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://tools/houses/house_view.gd" id="1"]
+[ext_resource type="Script" path="res://world/city_streamer.gd" id="2"]
+[ext_resource type="Script" path="res://world/day_night.gd" id="3"]
+[ext_resource type="Script" path="res://world/landmarks.gd" id="4"]
+[ext_resource type="Script" path="res://world/pilot/pilot.gd" id="5"]
+
+[node name="View" type="Node3D"]
+script = ExtResource("1")
+
+[node name="DayNight" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="Sun" type="DirectionalLight3D" parent="DayNight"]
+
+[node name="Moon" type="DirectionalLight3D" parent="DayNight"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="DayNight"]
+
+[node name="City" type="Node3D" parent="."]
+script = ExtResource("2")
+target_path = NodePath("../Cam")
+build_far = false
+
+[node name="Landmarks" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Pilot" type="Node3D" parent="."]
+script = ExtResource("5")
+
+[node name="Cam" type="Camera3D" parent="."]
+fov = 75.0
+far = 4000.0

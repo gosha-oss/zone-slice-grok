@@ -1,0 +1,82 @@
+[
+ {
+  "id": 0,
+  "room": "combination_room",
+  "gain": 1.1528
+ },
+ {
+  "id": 1,
+  "room": "hotel_room",
+  "gain": 1.2456
+ },
+ {
+  "id": 2,
+  "room": "kiara_interior",
+  "gain": 4.4395
+ },
+ {
+  "id": 3,
+  "room": "lebombo",
+  "gain": 0.4097
+ },
+ {
+  "id": 4,
+  "room": "lythwood_lounge",
+  "gain": 0.8407
+ },
+ {
+  "id": 5,
+  "room": "lythwood_room",
+  "gain": 0.509
+ },
+ {
+  "id": 6,
+  "room": "reading_room",
+  "gain": 1.1973
+ },
+ {
+  "id": 7,
+  "room": "small_empty_house",
+  "gain": 0.4806
+ },
+ {
+  "id": 8,
+  "room": "small_empty_room_1",
+  "gain": 1.0583
+ },
+ {
+  "id": 9,
+  "room": "wooden_lounge",
+  "gain": 3.0808
+ },
+ {
+  "id": 10,
+  "room": "unfinished_office",
+  "gain": 0.3198
+ },
+ {
+  "id": 11,
+  "room": "small_empty_room_3",
+  "gain": 0.9535
+ },
+ {
+  "id": 12,
+  "room": "church_meeting_room",
+  "gain": 1.1787
+ },
+ {
+  "id": 13,
+  "room": "old_room",
+  "gain": 1.638
+ },
+ {
+  "id": 14,
+  "room": "comfy_cafe",
+  "gain": 1.3834
+ },
+ {
+  "id": 15,
+  "room": "decor_shop",
+  "gain": 1.7568
+ }
+]

@@ -14,7 +14,16 @@ const TILE := 48.0
 const LOD_NEAR := 45.0       # ближе — полный вариант (~10 тыс. треуг.)
 const LOD_MID := 140.0       # до сюда — облегчённый (~3 тыс.), дальше — дальний (~0,7 тыс.)
 const LOD_FAR := 900.0
-const KINDS := ["linden_mature", "chestnut_mature", "poplar_mature"]
+const KINDS := ["linden_mature", "chestnut_mature", "poplar_mature", "birch_mature", "pine_mature", "spruce_mature", "thuja_mature", "fruit_mature"]
+## листва и кора по породе: оттенок карточек, файл коры, оттенок коры
+const LEAF_TINT := {"linden": Vector3(0.86, 0.94, 0.70), "chestnut": Vector3(0.84, 0.92, 0.72), "poplar": Vector3(0.74, 0.86, 0.66),
+	"birch": Vector3(0.90, 0.98, 0.76), "pine": Vector3(0.80, 0.88, 0.76), "spruce": Vector3(0.50, 0.62, 0.52),
+	"thuja": Vector3(0.80, 0.88, 0.70), "fruit": Vector3(0.88, 0.94, 0.78)}
+const BARK := {"birch": "res://textures/trees/bark_birch_%s", "pine": "res://textures/trees/bark_pine_%s",
+	"spruce": "res://textures/trees/bark_pine_%s", "thuja": "res://textures/trees/bark_pine_%s"}
+const BARK_TINT := {"linden": Vector3(0.78, 0.70, 0.62), "chestnut": Vector3(0.62, 0.58, 0.54), "poplar": Vector3(0.70, 0.68, 0.64),
+	"birch": Vector3(0.96, 0.96, 0.94), "pine": Vector3(0.95, 0.88, 0.82), "spruce": Vector3(0.60, 0.55, 0.52),
+	"thuja": Vector3(0.74, 0.60, 0.52), "fruit": Vector3(0.62, 0.56, 0.50)}
 const VARIANTS := 3
 
 static var _meshes := {}      # "linden_mature_1" -> {"bark": Mesh, "leaf": Mesh, "bark_lod1": Mesh, "leaf_lod1": Mesh, "h": float}
@@ -24,15 +33,17 @@ static var _mats := {}
 static func in_region(x: float, z: float) -> bool:
 	return Vector2(x, z).distance_to(CENTER) < RADIUS
 
-## Порода дерева города → вид настоящего дерева (-1 — оставить простое).
-static func kind_for(species: int) -> int:
-	if species == 3:
-		return 1
-	if species == 1:          # пирамидальный тополь
-		return 2
-	if species == 0 or species > 6:
-		return 0
-	return -1
+## Порода дерева города → вид настоящего дерева (-1 — оставить простое). hgt — высота по карте крон, м.
+## 10.12: теперь все породы настоящие — берёза, сосна, ель (ниже 7,5 м — туя), плодовые.
+static func kind_for(species: int, hgt: float = 10.0) -> int:
+	match species:
+		3: return 1
+		1: return 2          # пирамидальный тополь
+		4: return 3          # берёза
+		2: return 4          # сосна
+		6: return 5 if hgt >= 7.5 else 6   # ель / туя
+		5: return 7          # плодовые
+	return 0
 
 static func _load() -> void:
 	if not _meshes.is_empty():
@@ -62,14 +73,14 @@ static func _load() -> void:
 		var short := kind.split("_")[0]
 		var atl := "linden" if short == "poplar" else short       # у тополя пока гроздья липы (издали не отличить), темнее и холоднее
 		leaf.set_shader_parameter("atlas", tex.call("res://textures/trees/%s_clusters.png" % atl))
-		var tint := Vector3(0.86, 0.94, 0.70) if short == "linden" else (Vector3(0.84, 0.92, 0.72) if short == "chestnut" else Vector3(0.74, 0.86, 0.66))
-		leaf.set_shader_parameter("tint", tint)
+		leaf.set_shader_parameter("tint", LEAF_TINT.get(short, Vector3(0.84, 0.92, 0.72)))
 		leaf.set_shader_parameter("ao_floor", 0.22)
 		var bark := ShaderMaterial.new()
 		bark.shader = load("res://world/trees/tree_bark.gdshader")
-		bark.set_shader_parameter("bark_alb", tex.call("res://textures/pilot/bark_linden_alb.jpg"))
-		bark.set_shader_parameter("bark_nrm", tex.call("res://textures/pilot/bark_linden_nrm.png"))
-		bark.set_shader_parameter("tint", Vector3(0.78, 0.70, 0.62) if short == "linden" else (Vector3(0.62, 0.58, 0.54) if short == "chestnut" else Vector3(0.70, 0.68, 0.64)))
+		var bk: String = BARK.get(short, "res://textures/pilot/bark_linden_%s")
+		bark.set_shader_parameter("bark_alb", tex.call(bk % "alb.jpg"))
+		bark.set_shader_parameter("bark_nrm", tex.call(bk % "nrm.png"))
+		bark.set_shader_parameter("tint", BARK_TINT.get(short, Vector3(0.70, 0.68, 0.64)))
 		_mats[kind] = {"leaf": leaf, "bark": bark}
 
 ## list: [[местная позиция Vector3, вид 0/1, высота м, поворот рад], ...] — от ChunkBuilder.

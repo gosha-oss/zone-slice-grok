@@ -66,6 +66,19 @@ var gc := PackedColorArray()
 var gi := PackedInt32Array()
 var lamps := PackedVector3Array()   # где висят лампы (для настоящих источников света рядом с игроком)
 var rtrees: Array = []              # настоящие деревья в центре (RealTrees): [местная позиция, вид, высота, поворот]
+# дома в центре (HouseBuilder): строятся конструктором после дорог (нужны улицы — витрины на них)
+var _houses: Array = []
+var _streets_main: Array[Vector4] = []
+var _streets_all: Array[Vector4] = []
+var _house_out := {}
+var _ent_props: Array = []
+# живые изгороди в центре — объём из карточек листвы (шейдер листьев деревьев)
+var hv := PackedVector3Array()
+var hn := PackedVector3Array()
+var hu := PackedVector2Array()
+var hc := PackedColorArray()
+var hi := PackedInt32Array()          # входы из данных (подъезд, дверь, магазин, гараж) у домов конструктора
+var _hcf := PackedVector3Array()
 var _ck := ""
 var _cc := Vector2i.ZERO   # текущий квадрат (вершины внутри него — от его угла)
 # текстуры: у каждой вершины UV = (номер слоя, способ), UV2 — координаты карточки (окно, дверь, панель)
@@ -130,6 +143,21 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 	if _clip:
 		for q: Array in PilotBuildings.props_for_chunk(c):
 			_prop(int(q[0]), Vector3(q[1], q[3], q[2]), q[4], int(q[5]))
+	# дома центра — конструктором (после дорог и предметов: улицы — для витрин, точки входов — для дверей)
+	if not _houses.is_empty():
+		var hb := HouseBuilder.new(_org)
+		hb.streets_main = _streets_main
+		hb.streets_all = _streets_all
+		hb.ent_props = _ent_props
+		hb.assign_props(_houses)
+		for h: Array in _houses:
+			hb.add(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11])
+		_house_out = hb.result()
+		_hcf = hb.cfaces
+		# фонари над подъездами: пятно света на крыльце и место для настоящего источника ночью
+		for q in hb.lamps:
+			lamps.push_back(q)
+			_glow_pool(Vector3(q.x, q.y - 2.2, q.z) + Vector3(0.0, 0.05, 0.0), 3.0, Color(1.0, 0.80, 0.52) * 0.28)
 	_sync()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -184,6 +212,23 @@ func _build(c: Vector2i, with_shape: bool) -> Dictionary:
 		out["tris_detail"] = ei.size() / 3
 	if not rtrees.is_empty():
 		out["rtrees"] = rtrees
+	if not hi.is_empty():
+		var ha := []
+		ha.resize(Mesh.ARRAY_MAX)
+		ha[Mesh.ARRAY_VERTEX] = hv
+		ha[Mesh.ARRAY_NORMAL] = hn
+		ha[Mesh.ARRAY_TEX_UV] = hu
+		ha[Mesh.ARRAY_TEX_UV2] = hu
+		ha[Mesh.ARRAY_COLOR] = hc
+		ha[Mesh.ARRAY_INDEX] = hi
+		var hm := ArrayMesh.new()
+		hm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ha)
+		out["hedge"] = hm
+	for key: String in _house_out:
+		out[key] = _house_out[key]
+	if _house_out.has("tris_houses"):
+		out["tris"] = int(out["tris"]) + int(_house_out["tris_houses"])
+	cv.append_array(_hcf)
 	out["cfaces"] = cv
 	if with_shape:
 		out["shape"] = make_shape(mesh, cv)
@@ -398,6 +443,9 @@ func _features(p: int) -> ArrayMesh:
 		var org := CityData.chunk_origin(_cc)
 		if Landmarks.replaces(org.x + cxz.x, org.z + cxz.y, height):
 			continue
+		if HouseBuilder.in_region(org.x + cxz.x, org.z + cxz.y):
+			_houses.append([poly, base_y, height, kind, seed_b, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6]])
+			continue
 		_building(poly, base_y, height, kind, seed_b, g[sp], g[sp + 1], g[sp + 2], g[sp + 3], g[sp + 4], g[sp + 5], g[sp + 6])
 	# дороги
 	var nr := g.decode_u16(p); p += 2
@@ -413,6 +461,12 @@ func _features(p: int) -> ArrayMesh:
 		for k in npts:
 			pts[k] = Vector3(g.decode_s16(p) * U, g.decode_s16(p + 4) * 0.01, g.decode_s16(p + 2) * U)
 			p += 6
+		if cls <= 3 and not _houses.is_empty():
+			for k in npts - 1:
+				var sv := Vector4(pts[k].x, pts[k].z, pts[k + 1].x, pts[k + 1].z)
+				_streets_all.append(sv)
+				if cls <= 1:
+					_streets_main.append(sv)
 		if _clip:
 			for run: PackedVector3Array in _outside_runs(pts):
 				_road(run, width, cls, flags, surf)
@@ -1330,6 +1384,10 @@ func _ngon(n: int, rad: float, rot: float = 0.0) -> PackedVector2Array:
 	return out
 
 func _prop(ptype: int, p: Vector3, yaw: float, pvar: int) -> void:
+	# входы у домов конструктора строит сам конструктор — точка из данных говорит ему, где дверь
+	if ptype >= 21 and ptype <= 24 and HouseBuilder.in_region(_org.x + p.x, _org.z + p.z):
+		_ent_props.append([Vector2(p.x, p.z), yaw, ptype])
+		return
 	var th := deg_to_rad(yaw)
 	var f := Vector3(sin(th), 0.0, cos(th))
 	var r := Vector3(f.z, 0.0, -f.x)
@@ -1694,6 +1752,58 @@ func _dir_at(st: PackedVector3Array, k: int) -> Vector3:
 	var d := Vector3(b.x - a.x, 0.0, b.z - a.z)
 	return d.normalized() if d.length_squared() > 0.0001 else Vector3.RIGHT
 
+## Живая изгородь: карточки веточек (атлас гроздей 2×2) по бокам и сверху, лицом наружу с разбросом.
+func _hedge_cards(a: Vector3, b: Vector3, h: float) -> void:
+	var L := Vector2(b.x - a.x, b.z - a.z).length()
+	if L < 0.2:
+		return
+	var d := Vector3(b.x - a.x, 0.0, b.z - a.z) / L
+	var nside := Vector3(d.z, 0.0, -d.x)
+	var hh := maxf(h, 0.6)
+	var ns := maxi(1, int(L / 0.3))
+	var rows := maxi(1, int(hh / 0.36))
+	for i in ns:
+		var t := (i + 0.5) / ns
+		var base := a.lerp(b, t)
+		var hs := _h(base.x, base.z, 61)
+		for side: float in [-1.0, 1.0]:
+			for r in rows:
+				var z := (r + 0.55) * hh / rows
+				var rr := float((hs >> (r * 3 + (4 if side > 0 else 0))) & 63) / 63.0
+				var c := base + nside * side * (0.40 + 0.08 * rr) + Vector3(0.0, z, 0.0) + d * (rr - 0.5) * 0.2
+				var out := (nside * side + Vector3(0.0, 0.25, 0.0) + d * (rr - 0.5) * 0.8).normalized()
+				_hedge_card(c, out, 0.62 + 0.18 * rr, hs + r * 7 + int(side), 0.55 + 0.45 * (z / hh))
+		# верх
+		for j in 2:
+			var rr2 := float((hs >> (j * 5 + 9)) & 63) / 63.0
+			var c2 := base + nside * ((rr2 - 0.5) * 0.6) + Vector3(0.0, hh + 0.05, 0.0)
+			var up := (Vector3.UP + nside * (rr2 - 0.5) * 0.9 + d * 0.2).normalized()
+			_hedge_card(c2, up, 0.7, hs + j * 13, 1.0)
+
+func _hedge_card(c: Vector3, face: Vector3, sz: float, seed_i: int, ao: float) -> void:
+	var g := Vector3.UP - face * face.y
+	if g.length_squared() < 0.01:
+		g = Vector3(face.z, 0.0, -face.x) if absf(face.y) < 0.99 else Vector3.RIGHT
+	g = g.normalized()
+	var tw := float(absi(seed_i * 7919) % 100) / 100.0
+	g = g.rotated(face, (tw - 0.5) * 1.6)
+	var rt := g.cross(face).normalized()
+	var ci := absi(seed_i) % 4
+	var u0 := float(ci % 2) * 0.5
+	var v0 := float(ci / 2) * 0.5
+	var k := hv.size()
+	var p0 := c - rt * sz * 0.5 - g * sz * 0.5
+	hv.push_back(p0); hv.push_back(p0 + rt * sz); hv.push_back(p0 + rt * sz + g * sz); hv.push_back(p0 + g * sz)
+	hu.push_back(Vector2(u0 + 0.002, v0 + 0.498)); hu.push_back(Vector2(u0 + 0.498, v0 + 0.498))
+	hu.push_back(Vector2(u0 + 0.498, v0 + 0.002)); hu.push_back(Vector2(u0 + 0.002, v0 + 0.002))
+	var nn := (face * 0.7 + Vector3.UP * 0.3).normalized()
+	var col := Color(clampf(ao, 0.3, 1.0), 0.12, tw, 1.0)
+	for _i in 4:
+		hn.push_back(nn)
+		hc.push_back(col)
+	hi.push_back(k); hi.push_back(k + 1); hi.push_back(k + 2)
+	hi.push_back(k); hi.push_back(k + 2); hi.push_back(k + 3)
+
 func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 	if pts.size() < 2:
 		return
@@ -1778,12 +1888,17 @@ func _fence(pts: PackedVector3Array, ftype: int, fvar: int, h: float) -> void:
 						_strip(q - wd, q + wd, 0.17, h - 0.07, c)
 			_det = false
 		6:  # живая изгородь
+			var leafy := HouseBuilder.in_region(_org.x + pts[0].x, _org.z + pts[0].z)
 			var c := Color(0.17, 0.32, 0.16) * shade
+			if leafy:
+				c = Color(0.06, 0.13, 0.05)          # тёмная сердцевина, снаружи — листва карточками
 			for k in range(1, pts.size()):
 				var a := pts[k - 1]
 				var b := pts[k]
 				var d := Vector3(b.x - a.x, 0.0, b.z - a.z).normalized()
-				var n := Vector3(d.z, 0.0, -d.x) * 0.45
+				var n := Vector3(d.z, 0.0, -d.x) * (0.36 if leafy else 0.45)
+				if leafy:
+					_hedge_cards(a, b, h)
 				var up := Vector3(0.0, h, 0.0)
 				var dn := Vector3(0.0, 0.4, 0.0)
 				_pq(a + n - dn, b + n - dn, b + n + up, a + n + up, c, n)
@@ -1891,9 +2006,9 @@ func _tree(p: Vector3, species: int, yaw: float) -> void:
 	var tint := 0.88 + 0.24 * float((hsh_i / 16) % 8) / 7.0
 	var rot := deg_to_rad(yaw)
 	# в центре — настоящее дерево (RealTrees), здесь только невидимый ствол для столкновений
-	var rk := RealTrees.kind_for(species)
+	var hgt := float(hk + 2) if hk > 0 else TREE_NOM[mini(species, 6)] * sc
+	var rk := RealTrees.kind_for(species, hgt)
 	if rk >= 0 and RealTrees.in_region(_org.x + p.x, _org.z + p.z):
-		var hgt := float(hk + 2) if hk > 0 else TREE_NOM[mini(species, 6)] * sc
 		rtrees.append([p, rk, hgt, rot + float(hsh_i % 628) * 0.01])
 		var tr := 0.22 + 0.10 * clampf((hgt - 8.0) / 10.0, 0.0, 1.0)
 		_cwall(p + Vector3(-tr, 0, 0), p + Vector3(tr, 0, 0), 2.5)

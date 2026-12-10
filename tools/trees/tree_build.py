@@ -52,6 +52,48 @@ SPECIES = {
         card_step=0.15, card_len=(0.75, 1.05), leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
         bark_tex_m=0.95, seg_len=(0.8, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
     ),
+    # 10.12 — остальные породы района (раньше были многогранниками). Карточки: twig_cards.py (берёза) и
+    # branch_cards.py (сосна, туя, ель, абрикос) → cluster_cards.py. Формы кроны: cone — ель, column — туя.
+    "birch_mature": dict(          # берёза повислая: узкий овал, концы веток свисают
+        cards="birch_clusters", height=(13.0, 17.0), trunk_r=0.19, clear=2.6, crown_w=(6.0, 8.0), crown_shape="ovoid",
+        l1_count=(24, 30), l1_angle=(28, 58), l1_len=(2.6, 4.6), l1_up=0.30, l1_droop=0.50,
+        l2_per_m=(4.0, 5.2), l2_angle=(30, 55), l2_len=(0.8, 1.9), l2_up=-0.05, l2_droop=0.75,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.13, card_len=(0.7, 1.0), leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.9, seg_len=(0.7, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
+    ),
+    "pine_mature": dict(           # сосна обыкновенная: высокий голый ствол, неровная крона наверху
+        cards="pine_clusters", height=(13.0, 17.0), trunk_r=0.26, clear=7.2, crown_w=(6.0, 8.5), crown_shape="round",
+        l1_count=(14, 20), l1_angle=(48, 86), l1_len=(2.4, 4.2), l1_up=0.35, l1_droop=0.15,
+        l2_per_m=(2.6, 3.6), l2_angle=(30, 60), l2_len=(0.8, 1.7), l2_up=0.25, l2_droop=0.10,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.19, card_len=(0.9, 1.3), card_t0=0.35, leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=1.0, seg_len=(0.7, 0.6, 0.55, 0.55), sides=(10, 5, 3, 3),
+    ),
+    "spruce_mature": dict(         # ель: конус от земли, ветки мутовками почти горизонтально, концы чуть вниз
+        cards="spruce_clusters", height=(11.0, 15.0), trunk_r=0.22, clear=0.5, crown_w=(4.8, 6.4), crown_shape="cone",
+        l1_count=(64, 84), l1_angle=(78, 102), l1_len=(1.4, 3.4), l1_up=0.05, l1_droop=0.35,
+        l2_per_m=(3.0, 4.0), l2_angle=(35, 65), l2_len=(0.5, 1.1), l2_up=0.05, l2_droop=0.25,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.16, card_len=(0.7, 1.0), card_t0=0.12, leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.9, seg_len=(0.6, 0.5, 0.5, 0.5), sides=(9, 4, 3, 3),
+    ),
+    "thuja_mature": dict(          # туя западная: плотная колонна, ветки круто вверх от самой земли
+        cards="thuja_clusters", height=(4.5, 6.5), trunk_r=0.10, clear=0.25, crown_w=(1.6, 2.3), crown_shape="column",
+        l1_count=(40, 55), l1_angle=(12, 32), l1_len=(1.2, 3.0), l1_up=0.6, l1_droop=0.0,
+        l2_per_m=(4.0, 5.2), l2_angle=(20, 42), l2_len=(0.3, 0.7), l2_up=0.4, l2_droop=0.0,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.11, card_len=(0.5, 0.75), card_t0=0.08, leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.6, seg_len=(0.5, 0.4, 0.4, 0.4), sides=(7, 4, 3, 3),
+    ),
+    "fruit_mature": dict(          # абрикос/яблоня во дворах и частном секторе: низкий штамб, широкая круглая крона
+        cards="fruit_clusters", height=(5.5, 7.5), trunk_r=0.16, clear=1.3, crown_w=(5.5, 7.5), crown_shape="round",
+        l1_count=(10, 14), l1_angle=(35, 70), l1_len=(2.0, 3.6), l1_up=0.25, l1_droop=0.25,
+        l2_per_m=(3.6, 4.6), l2_angle=(30, 60), l2_len=(0.6, 1.4), l2_up=0.10, l2_droop=0.35,
+        l3_per_m=(0, 0), l3_angle=(0, 0), l3_len=(0, 0), l3_flat=0.0,
+        card_step=0.15, card_len=(0.6, 0.9), card_t0=0.4, leaf_step=1.0, leaf_len=(0.1, 0.1), petiole=0.0, leaf_tilt=(0, 0),
+        bark_tex_m=0.7, seg_len=(0.6, 0.5, 0.5, 0.5), sides=(8, 4, 3, 3),
+    ),
 }
 
 def rnd(r, a): return r.uniform(a[0], a[1])
@@ -73,6 +115,17 @@ class Tree:
 
     # огибающая кроны: насколько точка внутри (1 — центр, 0 — край, <0 — снаружи)
     def inside(self, q):
+        shape = self.p.get("crown_shape")
+        if shape == "cone":
+            if q.z < self.cb - 0.2 or q.z > self.H + 0.2: return -1.0
+            R = self.W * max(0.04, (self.H - q.z) / max(0.5, self.H - self.cb)) ** 0.95
+            return 1.0 - math.hypot(q.x, q.y) / R
+        if shape == "column":
+            zc = (q.z - self.cb) / max(0.5, self.H - self.cb)
+            if zc < -0.05 or zc > 1.05: return -1.0
+            prof = 1.0 if zc < 0.65 else math.sqrt(max(0.0, 1.0 - ((zc - 0.65) / 0.4) ** 2))
+            if zc < 0.08: prof *= 0.75 + 3.0 * zc
+            return 1.0 - math.hypot(q.x, q.y) / (self.W * max(0.05, prof))
         d = q - self.cc
         k = (d.x ** 2 + d.y ** 2) / (self.W ** 2) + (d.z / self.hr) ** 2 * (1.0 if d.z > 0 else 1.35)
         return 1.0 - math.sqrt(k)
@@ -115,7 +168,7 @@ class Tree:
             self.branches.append((1, pts, rr))
             self.children(pts, rr, 2)
             if p.get("cards"):
-                self.add_cards(pts, 0.6)
+                self.add_cards(pts, p.get("card_t0", 0.6))
             else:
                 self.add_leaves(pts[int(len(pts) * 0.7):], 0.6)
         # верхушка ствола тоже с побегами

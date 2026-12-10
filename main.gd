@@ -27,6 +27,9 @@ func _ready() -> void:
 	hud.show_message("Строю город…")
 	city.initial_ready.connect(_on_city_ready)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--radius="):     # проверки: город поменьше — быстрее строится (м)
+			city.view_radius = float(a.trim_prefix("--radius="))
+	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--autotest="):
 			var t: Node = load("res://tools/auto_test.gd").new()
 			add_child(t)

@@ -33,3 +33,6 @@ textures/pilot/scan_*.png
 textures/pilot/bed_soil_ph_*
 world/sky/*.hdr
 textures/trees/*_clusters.png
+# дома конструктора: атласы фасадов/крыш и комнат собираются tools/houses/prep_textures.py и prep_rooms.py из сканов Poly Haven (CC0)
+textures/houses/*.jpg
+textures/houses/*.png

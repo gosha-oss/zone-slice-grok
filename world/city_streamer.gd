@@ -10,6 +10,7 @@ extends Node3D
 @export var detail_range: float = 260.0      # как далеко видны мелкие детали (прутья, столбики), м
 @export var glow_range: float = 900.0        # как далеко видны огни и пятна света, м
 @export var real_lights: int = 14            # сколько ближайших фонарей светят по-настоящему
+@export var build_far: bool = true           # дальний силуэт города (в быстром просмотре домов не нужен)
 
 signal initial_ready
 
@@ -31,6 +32,11 @@ var _far: MeshInstance3D
 var _far_mat: ShaderMaterial
 var _glow_mat: ShaderMaterial
 var _detail_mat: Material
+var _house_mat: ShaderMaterial       # дома конструктора (центр): стены, рамы, детали
+var _house_glass_mat: ShaderMaterial # их стёкла с комнатами
+var _hedge_mat: ShaderMaterial       # живые изгороди в центре (карточки листвы)
+@export var house_near_range: float = 95.0    # рамы, отливы, двери, решётки
+@export var house_mid_range: float = 280.0    # кондиционеры, трубы, перила, антенны
 var tris_detail: int = 0
 var _night := 0.0
 var _glow_on := false
@@ -46,6 +52,7 @@ func _ready() -> void:
 	_decal_mat.roughness = 0.92
 	_mat = _city_material("res://world/city.gdshader")
 	_detail_mat = _city_material("res://world/city_detail.gdshader")
+	_house_materials()
 	_water_mat = StandardMaterial3D.new()
 	_water_mat.albedo_color = ChunkBuilder.WATER_COLOR
 	_water_mat.roughness = 0.12
@@ -69,7 +76,7 @@ void fragment() {
 		o.visible = false
 		add_child(o)
 		_omni.append(o)
-	if CityData.ok:
+	if CityData.ok and build_far:
 		_build_far_async()
 
 ## Материал города с текстурами. Если листов текстур нет — прежний простой материал по цвету вершин.
@@ -105,6 +112,35 @@ func _city_material(shader_path: String) -> Material:
 		cv[i] = 2.0
 	sm.set_shader_parameter("cellvar", cv)
 	return sm
+
+## Материалы домов конструктора: атласы сканов (A — стены 2K, B — кровля и металл 1K), комнаты, вывески.
+func _house_materials() -> void:
+	var need := ["res://textures/houses/house_A_alb.jpg", "res://textures/houses/house_B_alb.jpg", "res://textures/houses/rooms_atlas.jpg", "res://textures/houses/signs_atlas.png"]
+	for pth: String in need:
+		if not ResourceLoader.exists(pth):
+			push_warning("Нет текстур домов (textures/houses): " + pth)
+	_house_mat = ShaderMaterial.new()
+	_house_mat.shader = load("res://world/houses/house_shell.gdshader")
+	for set_: String in ["A", "B"]:
+		for ch: String in ["alb", "nrm", "arm"]:
+			var pth := "res://textures/houses/house_%s_%s.jpg" % [set_, ch]
+			if ResourceLoader.exists(pth):
+				_house_mat.set_shader_parameter("tex_%s_%s" % [set_.to_lower(), ch], load(pth))
+	if ResourceLoader.exists("res://textures/houses/signs_atlas.png"):
+		_house_mat.set_shader_parameter("signs", load("res://textures/houses/signs_atlas.png"))
+	# тонируемые слои (house_textures.json → tint): A — панель, штукатурки, плитка; B — профлист, рольставни, металл
+	_house_mat.set_shader_parameter("tint_mask_a", (1 << 4) | (1 << 5) | (1 << 6) | (1 << 8) | (1 << 9))
+	_house_mat.set_shader_parameter("tint_mask_b", (1 << 3) | (1 << 5) | (1 << 7))
+	_hedge_mat = ShaderMaterial.new()
+	_hedge_mat.shader = load("res://world/trees/tree_leaves.gdshader")
+	if ResourceLoader.exists("res://textures/trees/linden_clusters.png"):
+		_hedge_mat.set_shader_parameter("atlas", load("res://textures/trees/linden_clusters.png"))
+	_hedge_mat.set_shader_parameter("tint", Vector3(0.62, 0.78, 0.50))
+	_hedge_mat.set_shader_parameter("ao_floor", 0.35)
+	_house_glass_mat = ShaderMaterial.new()
+	_house_glass_mat.shader = load("res://world/houses/house_glass.gdshader")
+	if ResourceLoader.exists("res://textures/houses/rooms_atlas.jpg"):
+		_house_glass_mat.set_shader_parameter("rooms", load("res://textures/houses/rooms_atlas.jpg"))
 
 func focus() -> Vector3:
 	return _target.global_position if _target else Vector3.ZERO
@@ -226,12 +262,34 @@ func _apply_done() -> void:
 			lamps = res.lamps
 		if res.has("rtrees"):
 			RealTrees.attach(node, res.rtrees)
+		_attach_houses(node, res)
 		add_child(node)
 		loaded[k] = {"node": node, "mesh": res.mesh, "body": null, "pending_shape": false, "tris": res.tris, "lamps": lamps, "cfaces": res.get("cfaces", PackedVector3Array()), "tris_detail": int(res.get("tris_detail", 0))}
 		tris_total += res.tris
 		tris_detail += int(res.get("tris_detail", 0))
 		if res.has("shape"):
 			_attach_body(k, res.shape)
+
+## Дома конструктора: оболочка (тень), рамы и мелочь вблизи, детали средне, стёкла.
+func _attach_houses(node: Node3D, res: Dictionary) -> void:
+	var parts := [["house_shell", _house_mat, 0.0, true], ["house_near", _house_mat, house_near_range, false],
+		["house_mid", _house_mat, house_mid_range, false], ["house_glass", _house_glass_mat, 0.0, false],
+		["hedge", _hedge_mat, 450.0, false]]
+	for p: Array in parts:
+		var m: ArrayMesh = res.get(p[0])
+		if m == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = p[0]
+		mi.mesh = m
+		mi.material_override = p[1]
+		if float(p[2]) > 0.0:
+			mi.visibility_range_end = float(p[2])
+			mi.visibility_range_end_margin = 8.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		if not bool(p[3]):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
 
 func _attach_body(k: Vector2i, shape: Shape3D) -> void:
 	var e: Dictionary = loaded[k]
@@ -331,6 +389,9 @@ func _update_lights(pos: Vector3, delta: float) -> void:
 	var dn := get_node_or_null("../DayNight")
 	_night = dn.night_amount() if dn and dn.has_method("night_amount") else 0.0
 	_glow_mat.set_shader_parameter("night", _night)
+	if _house_glass_mat:
+		_house_glass_mat.set_shader_parameter("night", _night)
+		_house_mat.set_shader_parameter("night", _night)
 	var on := _night > 0.02
 	if on != _glow_on:
 		_glow_on = on

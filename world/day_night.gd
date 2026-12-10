@@ -7,6 +7,8 @@ const DECLINATION := 21.0    # наклон солнца: лето, середи
 ## Рабочий свет для оценки материалов (F9 — по кругу): 0 — по часам, 1 — ясный полдень, 2 — пасмурно, 3 — вечер.
 ## Не финальный свет: только чтобы одинаково сравнивать текстуры. Из командной строки: --light=N.
 const FOG_DAY := 0.0006       # дымка: на 300 м ≈ 15 %, как в летний день в городе
+const VFOG_DAY := 0.0012      # объёмная дымка днём (лучи видны только в тени против солнца)
+const VFOG_GOLD := 0.0042      # к закату — гуще, тёплые лучи
 const SUN_DAY := 1.5          # солнце в ясный день в 5–8 раз сильнее света неба — тени заметные, не «серые»
 const LOOK_NAMES := ["Свет: по часам", "Рабочий свет: ясный полдень", "Рабочий свет: пасмурно", "Рабочий свет: вечер"]
 var look := 0
@@ -66,6 +68,17 @@ func _ready() -> void:
 	env.fog_aerial_perspective = 0.85
 	env.fog_sky_affect = 0.35
 	env.fog_sun_scatter = 0.12          # к солнцу дымка теплее и светлее
+	# воздух (10.12): объёмная дымка — солнце пробивается лучами между домами и деревьями, к вечеру гуще и теплее;
+	# у земли плотнее (высотный спад). Выключить: --novfog (на слабой видеокарте).
+	env.volumetric_fog_enabled = not ("--novfog" in OS.get_cmdline_user_args())
+	env.volumetric_fog_density = VFOG_DAY
+	env.volumetric_fog_albedo = Color(0.92, 0.94, 0.97)
+	env.volumetric_fog_anisotropy = 0.62     # свет рассеивается вперёд: против солнца — светлые лучи
+	env.volumetric_fog_length = 180.0
+	env.volumetric_fog_detail_spread = 2.0
+	env.volumetric_fog_ambient_inject = 0.12
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_temporal_reprojection_enabled = true
 	env_node.environment = env
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -113,6 +126,9 @@ func _apply() -> void:
 	sun.light_energy = SUN_DAY * smoothstep(-2.0, 10.0, el_deg)
 	sun.light_color = Color(1.0, 0.96, 0.9).lerp(Color(1.0, 0.62, 0.38), golden)
 	sun.visible = sun.light_energy > 0.01
+	var envv := env_node.environment
+	envv.volumetric_fog_density = lerpf(VFOG_DAY, VFOG_GOLD, golden * day) + 0.004 * (1.0 - day)
+	envv.volumetric_fog_albedo = Color(0.92, 0.94, 0.97).lerp(Color(1.0, 0.86, 0.72), golden * day)
 	# луна напротив солнца
 	var to_moon := _dir_from(maxf(-ea.x, deg_to_rad(20.0)), ea.y + PI)
 	moon.look_at_from_position(Vector3.ZERO, -to_moon, Vector3.UP)
@@ -168,6 +184,7 @@ func _apply_look() -> void:
 	_set_sky(top, hor, 1.0 if look != 2 else 0.0, 1.0 - smoothstep(0.0, 25.0, el), to_sun)
 	env.fog_light_color = hor
 	env.fog_density = fog
+	env.volumetric_fog_density = VFOG_GOLD if look == 3 else (0.006 if look == 2 else VFOG_DAY)
 	env.ambient_light_color = amb
 	env.ambient_light_sky_contribution = 0.85
 	env.ambient_light_energy = amb_e * 1.45
