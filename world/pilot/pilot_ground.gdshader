@@ -23,6 +23,11 @@ uniform float band_w = 0.75;
 uniform float center_sq = 0.0;      // красный квадрат в середине поля (мелкая плитка)
 uniform float red_rand = 0.0;       // доля случайных красных плит вне полос
 uniform float tone_var = 0.08;      // разброс яркости между плитами
+uniform float hue_var = 0.0;        // разброс оттенка между камнями: от холодного серого к тёплому розово-бурому
+uniform vec3 warm_col : source_color = vec3(1.10, 0.98, 0.88);
+uniform vec3 cool_col : source_color = vec3(0.92, 0.97, 1.05);
+uniform float gum_k = 0.0035;       // доля ячеек 11 см с жвачкой или пятнышком
+uniform float stain = 0.0;          // доля камней темнее (затёртые, в масле) и светлее (новые, после ремонта)
 uniform float rough = 0.78;
 uniform float nrm_k = 0.9;
 uniform float bevel = 0.25;         // скругление краёв (брусчатка — сильно)
@@ -83,6 +88,10 @@ void fragment() {
 		rgh = mix(rough, orm.g, 0.4); ao_t = orm.r;
 		tone = 1.0 + (r.y - 0.5) * 2.0 * tone_var;
 		alb *= tone;
+		vec2 r2 = h22(id + vec2(17.3, 5.9));
+		alb *= mix(vec3(1.0), mix(cool_col, warm_col, r2.x), hue_var);
+		if (r2.y < stain * 0.6) alb *= 0.72 + 0.12 * r.x;              // тёмные: затёртые, в масле
+		else if (r2.y > 1.0 - stain * 0.4) alb *= 1.12;                  // светлые: заменённые недавно
 		// шов: расстояние до края плиты в метрах, со сглаживанием по пикселю
 		vec2 e = min(f, 1.0 - f) * unit;
 		float ed = min(e.x, e.y);
@@ -103,7 +112,7 @@ void fragment() {
 	float ao = mix(1.0, vcol.r, use_vcol);
 	float grime = vcol.g * use_vcol;
 	float spots = smoothstep(0.62, 0.78, fbm(m * 0.35 + 3.1));
-	float gum = step(0.9965, h21(floor(m * 9.0))) * (pattern < 3 ? 1.0 : 0.0);   // жвачка и окурки — тёмные точки
+	float gum = step(1.0 - gum_k, h21(floor(m * 9.0))) * (pattern < 3 ? 1.0 : 0.0);   // жвачка и окурки — тёмные точки
 	float d = clamp(dirt * (0.55 * smoothstep(0.95, 0.35, ao) + 0.5 * grime + 0.35 * spots), 0.0, 0.9);
 	alb = mix(alb, alb * dirt_col / 0.5, d * 0.6);
 	alb = mix(alb, joint_col, jmask * 0.85);

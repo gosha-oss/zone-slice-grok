@@ -65,6 +65,7 @@ func setup(o: Vector2, uu: Vector2, nn: Vector2, y: float, path: String) -> void
 	_build_tufts()
 	_build_flowers()
 	_build_beds()
+	_build_litter()
 
 func _w(s: float, d: float) -> Vector2:
 	return origin + u * s + n * d
@@ -1014,3 +1015,108 @@ func _bflower(st: SurfaceTool, p: Vector3, face: Vector3, sz: float, c: Dictiona
 		st.set_normal(face)
 		st.set_uv(uvs[idx])
 		st.add_vertex(pts[idx])
+
+
+# ---------- мелочи жизни (10.12) ----------
+## Окурки у урн, у остановки, у скамеек и у входа; бумажки и чеки у урн и остановки; редкие сухие листья липы под
+## деревьями (лето); крышки от бутылок. Всё лежит на мощении: высота — по сетке ходьбы площади. Видно до 18 м.
+const LITTER_FAR := 18.0
+const L_BINS := [[23.9, 41.2], [23.9, 52.2], [75.7, 41.2], [75.8, 52.2], [40.5, 34.6], [59.5, 34.5], [75.5, 70.5], [83.0, 70.5], [24.0, 70.6]]
+const L_BENCHES := [[23.6, 38.5], [23.6, 44.0], [23.6, 49.5], [23.6, 55.0], [28.5, 34.1], [36.0, 34.1], [76.1, 38.5], [76.1, 44.0],
+	[76.1, 49.5], [76.1, 55.0], [63.5, 34.0], [71.0, 34.0]]
+const L_SPOTS := [[79.1, 70.0, 2.8, 30, 4], [50.0, 4.0, 5.0, 16, 1], [79.1, 72.6, 2.0, 10, 1], [10.0, 72.0, 6.0, 6, 1], [100.5, 40.0, 3.0, 5, 0]]   # s, d, радиус, окурков, бумажек
+var _walk: Dictionary = {}
+
+func _walk_z(s: float, d: float) -> float:
+	if _walk.is_empty():
+		_walk = JSON.parse_string(FileAccess.get_file_as_string("res://world/pilot/sobornaya_walk.json"))
+	var st := float(_walk["step"]); var w := int(_walk["w"]); var h := int(_walk["h"])
+	var fx := clampf((s - float(_walk["s0"])) / st, 0.0, w - 1.001)
+	var fy := clampf((d - float(_walk["d0"])) / st, 0.0, h - 1.001)
+	var i := int(fx); var j := int(fy); fx -= i; fy -= j
+	var z: Array = _walk["z"]
+	var a := lerpf(float(z[j * w + i]), float(z[j * w + i + 1]), fx)
+	var b := lerpf(float(z[(j + 1) * w + i]), float(z[(j + 1) * w + i + 1]), fx)
+	return lerpf(a, b, fy)
+
+func _litter_meshes() -> Array:
+	var out: Array = []
+	# 0 окурок: цилиндр 0,8 × 2,5 см, лежит вдоль X; фильтр рыжий, остальное — серо-белое, кончик обгорелый
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := 6
+	var segs := [[-0.0125, -0.003, Color(0.70, 0.48, 0.24, 0)], [-0.003, 0.010, Color(0.86, 0.85, 0.81, 0)], [0.010, 0.0125, Color(0.30, 0.28, 0.26, 0)]]
+	for sg: Array in segs:
+		for k in sides:
+			var a0 := TAU * k / sides; var a1 := TAU * (k + 1) / sides
+			var p := [Vector3(sg[0], sin(a0) * 0.004, cos(a0) * 0.004), Vector3(sg[1], sin(a0) * 0.004, cos(a0) * 0.004),
+				Vector3(sg[1], sin(a1) * 0.004, cos(a1) * 0.004), Vector3(sg[0], sin(a1) * 0.004, cos(a1) * 0.004)]
+			var nm := Vector3(0, sin((a0 + a1) * 0.5), cos((a0 + a1) * 0.5))
+			for q in [0, 1, 2, 0, 2, 3]:
+				st.set_color(sg[2]); st.set_normal(nm); st.add_vertex(p[q])
+	out.append(st.commit())
+	# 1 бумажка / чек: смятый прямоугольник 6 × 9 см (средняя складка приподнята)
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pp := [Vector3(-0.03, 0.0, -0.045), Vector3(0.03, 0.0, -0.045), Vector3(0.03, 0.006, 0.0), Vector3(-0.03, 0.004, 0.0),
+		Vector3(-0.03, 0.0, 0.045), Vector3(0.03, 0.0, 0.045)]
+	for tri in [[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4]]:
+		for q: int in tri:
+			st.set_color(Color(0.88, 0.88, 0.85, 0)); st.set_normal(Vector3.UP); st.add_vertex(pp[q])
+	out.append(st.commit())
+	# 2 сухой лист липы: сердцевидный многоугольник 6 × 7 см, к краю светлее, чуть свёрнут
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring: Array = []
+	for k in 10:
+		var a := TAU * k / 10.0
+		var r := 0.032 * (1.0 + 0.18 * cos(a * 2.0)) * (0.85 if absf(sin(a)) < 0.3 and cos(a) < 0 else 1.0)
+		ring.append(Vector3(cos(a) * r, 0.004 * absf(sin(a)), sin(a) * r * 1.1))
+	for k in 10:
+		for v: Vector3 in [Vector3(0, 0.002, 0), ring[k], ring[(k + 1) % 10]]:
+			st.set_color(Color(0.46, 0.38, 0.16, 0) if v.length() < 0.005 else Color(0.62, 0.52, 0.24, 0))
+			st.set_normal(Vector3.UP); st.add_vertex(v)
+	out.append(st.commit())
+	# 3 крышка от бутылки: низкий цилиндр Ø 3 см
+	st = SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 8:
+		var a0 := TAU * k / 8.0; var a1 := TAU * (k + 1) / 8.0
+		for v: Vector3 in [Vector3(0, 0.006, 0), Vector3(cos(a0) * 0.015, 0.006, sin(a0) * 0.015), Vector3(cos(a1) * 0.015, 0.006, sin(a1) * 0.015)]:
+			st.set_color(Color(0.62, 0.60, 0.56, 0)); st.set_normal(Vector3.UP); st.add_vertex(v)
+		var q := [Vector3(cos(a0) * 0.015, 0, sin(a0) * 0.015), Vector3(cos(a1) * 0.015, 0, sin(a1) * 0.015),
+			Vector3(cos(a1) * 0.015, 0.006, sin(a1) * 0.015), Vector3(cos(a0) * 0.015, 0.006, sin(a0) * 0.015)]
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_color(Color(0.50, 0.48, 0.45, 0)); st.set_normal(Vector3(cos(a0), 0, sin(a0))); st.add_vertex(q[i])
+	out.append(st.commit())
+	return out
+
+func _build_litter() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1012
+	var groups: Dictionary = {}
+	var put := func(s: float, d: float, kind: int, lift: float) -> void:
+		if _in_lawns(s, d):
+			return
+		var w := _w(s, d)
+		var y := base_y + _walk_z(s, d) + lift
+		var b := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
+		var key := Vector3i(int(floor(w.x / 12.0)), int(floor(w.y / 12.0)), kind)
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append([Transform3D(b, Vector3(w.x, y, w.y)), rng.randf()])
+	var scatter := func(cs: float, cd: float, rad: float, nb: int, np: int) -> void:
+		for k in nb:
+			var a := rng.randf() * TAU; var r := lerpf(0.3, rad, sqrt(rng.randf()))
+			put.call(cs + cos(a) * r, cd + sin(a) * r, 0, 0.004)
+		for k in np:
+			var a := rng.randf() * TAU; var r := lerpf(0.4, rad, sqrt(rng.randf()))
+			put.call(cs + cos(a) * r, cd + sin(a) * r, 1 if rng.randf() < 0.8 else 3, 0.001)
+	for b: Array in L_BINS:
+		scatter.call(float(b[0]), float(b[1]), 1.6, rng.randi_range(6, 12), rng.randi_range(0, 2))
+	for b: Array in L_BENCHES:
+		scatter.call(float(b[0]), float(b[1]), 1.4, rng.randi_range(2, 5), 1 if rng.randf() < 0.25 else 0)
+	for sp: Array in L_SPOTS:
+		scatter.call(float(sp[0]), float(sp[1]), float(sp[2]), int(sp[3]), int(sp[4]))
+	for t: Array in PilotBuildings.TREES:      # редкие сухие листья под липами (лето)
+		for k in rng.randi_range(4, 9):
+			var a := rng.randf() * TAU; var r := lerpf(0.5, 3.5, sqrt(rng.randf()))
+			put.call(float(t[0]) + cos(a) * r, float(t[1]) + sin(a) * r, 2, 0.002)
+	_deco_mmis(groups, _litter_meshes(), LITTER_FAR, _deco_mat(0.8, 0.0))
